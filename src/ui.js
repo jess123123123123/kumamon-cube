@@ -3,7 +3,20 @@
   "use strict";
 
   var Kuma = window.KumaEngine;
+  var Solid = window.SolidEngine;
   var FACE_INFO = Kuma.FACE_INFO;
+  var MODE_KEY = "kumamon-cube-mode";
+  var mode = "kuma";
+  var solidSamples = [null, null, null, null, null, null];
+  var solidCenters = null;
+  var SOLID_SCAN = [
+    { name: "上面", top: "後面那一側", note: "讓前面那一側朝向畫面下方。" },
+    { name: "右面", top: "上面那一側", note: "讓上面朝向畫面上方。" },
+    { name: "前面", top: "上面那一側", note: "讓上面朝向畫面上方。" },
+    { name: "下面", top: "前面那一側", note: "讓前面朝向畫面上方。" },
+    { name: "左面", top: "上面那一側", note: "讓上面朝向畫面上方。" },
+    { name: "後面", top: "上面那一側", note: "讓上面朝向畫面上方。" }
+  ];
   var ART_ORDER = ["F", "D", "C", "A", "B", "E"];
   var faceImages = {};
   var tileCanvases = [];
@@ -22,7 +35,7 @@
   function $(id) { return document.getElementById(id); }
 
   function showScreen(name) {
-    ["home", "scan", "crop", "review", "guide"].forEach(function (id) {
+    ["mode", "home", "solid-home", "scan", "crop", "review", "guide"].forEach(function (id) {
       $("screen-" + id).classList.toggle("active", id === name);
     });
     if (name !== "scan") stopCamera();
@@ -233,13 +246,41 @@
   }
 
   function renderScan() {
-    var info = FACE_INFO[scanIndex];
     $("scan-step").textContent = "第 " + (scanIndex + 1) + " / 6 面";
-    $("scan-title").textContent = "請拍「" + info.name + "」";
-    $("scan-help").textContent = "畫面上方對準「" + info.topHint + "」。中心應是" + info.detail + "。";
+    var overlay = document.querySelector(".overlay");
+    if (overlay) overlay.classList.toggle("grid", mode === "solid");
     var thumb = $("scan-ref");
-    drawFaceThumb(thumb, scanIndex);
+    if (mode === "solid") {
+      var solid = SOLID_SCAN[scanIndex];
+      $("scan-title").textContent = "請拍「" + solid.name + "」";
+      $("scan-help").textContent = "畫面上方對準「" + solid.top + "」。" + solid.note + " 九宮格要對準九個色塊。";
+      drawSolidThumb(thumb);
+    } else {
+      var info = FACE_INFO[scanIndex];
+      $("scan-title").textContent = "請拍「" + info.name + "」";
+      $("scan-help").textContent = "畫面上方對準「" + info.topHint + "」。中心應是" + info.detail + "。";
+      drawFaceThumb(thumb, scanIndex);
+    }
     startCamera();
+  }
+
+  function drawSolidThumb(canvas) {
+    var ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#2a2a2a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#ffe08a";
+    ctx.lineWidth = 2;
+    for (var i = 1; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * canvas.width / 3, 6);
+      ctx.lineTo(i * canvas.width / 3, canvas.height - 6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(6, i * canvas.height / 3);
+      ctx.lineTo(canvas.width - 6, i * canvas.height / 3);
+      ctx.stroke();
+    }
   }
 
   function drawFaceThumb(canvas, face) {
@@ -440,8 +481,14 @@
 
   function confirmCrop() {
     var warped = warpCrop();
-    var cells = recognizeCanvas(warped);
-    scans[scanIndex] = { canvas: warped, cells: cells };
+    if (mode === "solid") {
+      var data = warped.getContext("2d").getImageData(0, 0, warped.width, warped.height).data;
+      solidSamples[scanIndex] = Solid.sampleFace(data, warped.width);
+      scans[scanIndex] = { canvas: warped, samples: solidSamples[scanIndex] };
+    } else {
+      var cells = recognizeCanvas(warped);
+      scans[scanIndex] = { canvas: warped, cells: cells };
+    }
     if (scanIndex < 5) {
       scanIndex++;
       showScreen("scan");
@@ -455,6 +502,20 @@
 
   function buildReviewFromScans() {
     reviewCells = [];
+    if (mode === "solid") {
+      var ready = solidSamples.every(function (face) { return face && face.length === 9; });
+      if (!ready) {
+        for (var n = 0; n < 54; n++) reviewCells.push({ face: null, rot: 0, confidence: 0, low: true });
+        solidCenters = null;
+        return;
+      }
+      var classified = Solid.classifyScan(solidSamples);
+      solidCenters = classified.centers;
+      reviewCells = classified.cells.map(function (cell) {
+        return { face: cell.face, rot: 0, confidence: cell.confidence, low: cell.low, rgb: cell.rgb };
+      });
+      return;
+    }
     for (var f = 0; f < 6; f++) {
       var cells = scans[f] ? scans[f].cells : null;
       for (var i = 0; i < 9; i++) {
@@ -471,9 +532,28 @@
 
   /* ---------- review ---------- */
   var pickerIndex = -1;
+  function solidLabel(face) {
+    var names = ["上面", "右面", "前面", "下面", "左面", "後面"];
+    if (!solidCenters || !solidCenters[face]) return names[face];
+    return names[face] + "·" + Solid.colorName(solidCenters[face]);
+  }
+
+  function drawSolidCell(canvas, face) {
+    var ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (face == null || !solidCenters || !solidCenters[face]) {
+      ctx.fillStyle = "#ddd";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    ctx.fillStyle = Solid.cssColor(solidCenters[face]);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
   function renderReview() {
     var net = $("net");
     net.innerHTML = "";
+    $("screen-review").querySelector("h2").textContent = mode === "solid" ? "檢查六面顏色" : "檢查六面圖案";
     var layout = [
       { face: 0, cls: "u" },
       { face: 4, cls: "l" },
@@ -487,7 +567,7 @@
       box.className = "net-face " + item.cls;
       var label = document.createElement("div");
       label.className = "net-label";
-      label.textContent = FACE_INFO[item.face].short;
+      label.textContent = mode === "solid" ? solidLabel(item.face) : FACE_INFO[item.face].short;
       box.appendChild(label);
       var grid = document.createElement("div");
       grid.className = "net-grid";
@@ -497,10 +577,11 @@
           var btn = document.createElement("button");
           btn.type = "button";
           btn.className = "net-cell" + (cell.low ? " low" : "");
-          btn.setAttribute("aria-label", FACE_INFO[item.face].name + " 第 " + ((idx % 9) + 1) + " 格");
+          btn.setAttribute("aria-label", (mode === "solid" ? solidLabel(item.face) : FACE_INFO[item.face].name) + " 第 " + ((idx % 9) + 1) + " 格");
           var cv = document.createElement("canvas");
           cv.width = 48; cv.height = 48;
-          drawTile(cv, cell.tile, cell.rot);
+          if (mode === "solid") drawSolidCell(cv, cell.face);
+          else drawTile(cv, cell.tile, cell.rot);
           btn.appendChild(cv);
           btn.addEventListener("click", function () { openPicker(idx); });
           grid.appendChild(btn);
@@ -515,10 +596,16 @@
       box.appendChild(rot);
       net.appendChild(box);
     });
-    var low = reviewCells.filter(function (c) { return c.low || c.tile == null; }).length;
-    $("review-note").textContent = low
-      ? "有 " + low + " 格比較沒把握，已用黃框標出。點格子可以改圖案和方向。"
-      : "請看每一格是否正確。點格子可以修改，確認後再開始解題。";
+    var low = reviewCells.filter(function (c) { return c.low || (mode === "solid" ? c.face == null : c.tile == null); }).length;
+    if (mode === "solid") {
+      $("review-note").textContent = low
+        ? "有 " + low + " 格比較沒把握，已用黃框標出。點格子可以改顏色。"
+        : "請看每一格顏色是否正確。點格子可以改顏色，確認後再開始解題。";
+    } else {
+      $("review-note").textContent = low
+        ? "有 " + low + " 格比較沒把握，已用黃框標出。點格子可以改圖案和方向。"
+        : "請看每一格是否正確。點格子可以修改，確認後再開始解題。";
+    }
     $("review-error").textContent = "";
   }
 
@@ -528,13 +615,31 @@
       for (var c = 0; c < 3; c++) {
         var srcR = 2 - c, srcC = r;
         var src = old[srcR * 3 + srcC];
-        reviewCells[face * 9 + r * 3 + c] = {
-          tile: src.tile,
-          rot: ((src.rot || 0) + 1) % 4,
-          confidence: src.confidence,
-          low: src.low
-        };
+        if (mode === "solid") {
+          reviewCells[face * 9 + r * 3 + c] = {
+            face: src.face,
+            rot: 0,
+            confidence: src.confidence,
+            low: src.low,
+            rgb: src.rgb
+          };
+        } else {
+          reviewCells[face * 9 + r * 3 + c] = {
+            tile: src.tile,
+            rot: ((src.rot || 0) + 1) % 4,
+            confidence: src.confidence,
+            low: src.low
+          };
+        }
       }
+    }
+    if (mode === "solid" && solidSamples[face]) {
+      var rotated = [];
+      for (var rr = 0; rr < 3; rr++) {
+        for (var cc = 0; cc < 3; cc++) rotated[rr * 3 + cc] = solidSamples[face][(2 - cc) * 3 + rr];
+      }
+      solidSamples[face] = rotated;
+      if (reviewCells[face * 9 + 4] && solidCenters) solidCenters[face] = solidSamples[face][4];
     }
     renderReview();
   }
@@ -544,6 +649,37 @@
     $("picker").hidden = false;
     var grid = $("picker-grid");
     grid.innerHTML = "";
+    $("btn-picker-rot").hidden = mode === "solid";
+    $("picker").querySelector(".note").textContent = mode === "solid"
+      ? "點下面的顏色來更換。也可以再點同一格，依序換下一種顏色。"
+      : "點下面的圖案來更換。方向不對就按「旋轉這一塊」。";
+    if (mode === "solid") {
+      if (!solidCenters) {
+        solidCenters = [
+          { r: 245, g: 245, b: 245 }, { r: 200, g: 30, b: 40 }, { r: 30, g: 150, b: 70 },
+          { r: 245, g: 210, b: 40 }, { r: 240, g: 130, b: 30 }, { r: 40, g: 90, b: 190 }
+        ];
+      }
+      for (var f = 0; f < 6; f++) {
+        (function (face) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pick solid-pick";
+          btn.style.background = Solid.cssColor(solidCenters[face]);
+          btn.setAttribute("aria-label", solidLabel(face));
+          btn.addEventListener("click", function () {
+            reviewCells[idx].face = face;
+            reviewCells[idx].low = false;
+            reviewCells[idx].confidence = 1;
+            renderReview();
+            openPicker(idx);
+          });
+          grid.appendChild(btn);
+        })(f);
+      }
+      drawSolidCell($("picker-preview"), reviewCells[idx].face);
+      return;
+    }
     for (var t = 0; t < 54; t++) {
       (function (tile) {
         var btn = document.createElement("button");
@@ -580,10 +716,17 @@
     renderReview();
   }
 
+  function solidStateFromReview() {
+    var colors = reviewCells.map(function (c) { return Solid.FACES[c.face]; }).join("");
+    var cells = [];
+    for (var i = 0; i < 54; i++) cells.push({ tile: reviewCells[i].face * 9 + 4, rot: 0 });
+    return { colors: colors, state: Kuma.stateFromCells(cells) };
+  }
+
   function startSolve() {
-    var missing = reviewCells.some(function (c) { return c.tile == null; });
+    var missing = reviewCells.some(function (c) { return mode === "solid" ? c.face == null : c.tile == null; });
     if (missing) {
-      $("review-error").textContent = "還有格子沒有圖案，請先補齊。";
+      $("review-error").textContent = mode === "solid" ? "還有格子沒有顏色，請先補齊。" : "還有格子沒有圖案，請先補齊。";
       return;
     }
     $("review-error").textContent = "正在計算步驟，請稍候…";
@@ -597,6 +740,16 @@
           return;
         }
         setTimeout(wait, 50);
+        return;
+      }
+      if (mode === "solid") {
+        var packed = solidStateFromReview();
+        var solidRes = Solid.solveSolid(packed.colors, window.Cube);
+        if (!solidRes.ok) {
+          $("review-error").textContent = solidRes.error;
+          return;
+        }
+        beginGuide(packed.state, solidRes.moves);
         return;
       }
       var res = Kuma.solveCells(reviewCells, window.Cube);
@@ -636,14 +789,21 @@
 
   function renderGuide() {
     var total = guide.moves.length;
-    $("hold-guide").textContent = "請保持：上面是黑色徽章，前面是紅色 GO TO，左面是綠色揮手。轉的時候不要整顆換方向。";
+    if (mode === "solid") {
+      var upName = solidCenters ? Solid.colorName(solidCenters[0]) : "上面";
+      var frontName = solidCenters ? Solid.colorName(solidCenters[2]) : "前面";
+      var leftName = solidCenters ? Solid.colorName(solidCenters[4]) : "左面";
+      $("hold-guide").textContent = "請保持掃描時的拿法：上面中心是" + upName + "，前面中心是" + frontName + "，左面中心是" + leftName + "。轉的時候不要整顆換方向。";
+    } else {
+      $("hold-guide").textContent = "請保持：上面是黑色徽章，前面是紅色 GO TO，左面是綠色揮手。轉的時候不要整顆換方向。";
+    }
     if (!total) {
       $("step-count").textContent = "已經完成";
-      $("step-text").textContent = "圖案已經是完成的樣子，不用再轉。";
+      $("step-text").textContent = mode === "solid" ? "每一面都已經是同一色，不用再轉。" : "圖案已經是完成的樣子，不用再轉。";
       $("step-note").textContent = "";
     } else if (guide.index >= total) {
       $("step-count").textContent = "完成 " + total + " / " + total;
-      $("step-text").textContent = "六面圖案都應該轉回來了。";
+      $("step-text").textContent = mode === "solid" ? "六面都應該轉回同一色了。" : "六面圖案都應該轉回來了。";
       $("step-note").textContent = "如果還有一面不對，請按「我好像轉錯了」重新掃描。";
     } else {
       var mv = guide.moves[guide.index];
@@ -766,7 +926,13 @@
     ctx.closePath();
     ctx.fillStyle = "#d5d0c8";
     ctx.fill();
-    if (canvasTile && !window.KUMA_STROKE_ONLY) drawImageQuad(ctx, canvasTile, pts);
+    if (mode === "solid") {
+      var face = Math.floor(tile / 9);
+      if (solidCenters && solidCenters[face]) {
+        ctx.fillStyle = Solid.cssColor(solidCenters[face]);
+        ctx.fill();
+      }
+    } else if (canvasTile && !window.KUMA_STROKE_ONLY) drawImageQuad(ctx, canvasTile, pts);
     ctx.strokeStyle = "rgba(0,0,0,0.55)";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -897,6 +1063,7 @@
     animateMove(mv, function () {
       guide.index++;
       renderGuide();
+      drawCube();
       if (guide.playing) schedulePlay();
     });
     renderGuide();
@@ -909,6 +1076,7 @@
     animateMove(inv, function () {
       guide.index--;
       renderGuide();
+      drawCube();
     });
     renderGuide();
   }
@@ -950,6 +1118,7 @@
   /* ---------- boot ---------- */
   function bind() {
     $("btn-start").addEventListener("click", function () {
+      mode = "kuma";
       scanIndex = 0;
       scans = [null, null, null, null, null, null];
       showScreen("scan");
@@ -984,6 +1153,7 @@
     $("btn-crop-ok").addEventListener("click", confirmCrop);
     $("btn-review-back").addEventListener("click", function () {
       scanIndex = 0;
+      solidSamples = [null, null, null, null, null, null];
       showScreen("scan");
       renderScan();
     });
@@ -997,12 +1167,37 @@
       stopPlay();
       scanIndex = 0;
       scans = [null, null, null, null, null, null];
+      solidSamples = [null, null, null, null, null, null];
       showScreen("scan");
       renderScan();
     });
     $("btn-home").addEventListener("click", function () {
       stopPlay();
-      showScreen("home");
+      showScreen("mode");
+      renderMode();
+    });
+    $("btn-mode-kuma").addEventListener("click", function () { chooseMode("kuma"); });
+    $("btn-mode-solid").addEventListener("click", function () { chooseMode("solid"); });
+    $("btn-kuma-modes").addEventListener("click", function () { showScreen("mode"); renderMode(); });
+    $("btn-solid-modes").addEventListener("click", function () { showScreen("mode"); renderMode(); });
+    $("btn-solid-start").addEventListener("click", function () {
+      scanIndex = 0;
+      scans = [null, null, null, null, null, null];
+      solidSamples = [null, null, null, null, null, null];
+      showScreen("scan");
+      renderScan();
+      startSolver();
+    });
+    $("btn-solid-manual").addEventListener("click", function () {
+      solidCenters = [
+        { r: 245, g: 245, b: 245 }, { r: 196, g: 32, b: 42 }, { r: 28, g: 148, b: 72 },
+        { r: 244, g: 208, b: 36 }, { r: 236, g: 126, b: 28 }, { r: 36, g: 86, b: 186 }
+      ];
+      reviewCells = [];
+      for (var i = 0; i < 54; i++) reviewCells.push({ face: null, rot: 0, confidence: 0, low: true });
+      showScreen("review");
+      renderReview();
+      startSolver();
     });
     bindCrop();
     bindCubeDrag();
@@ -1012,11 +1207,25 @@
     });
   }
 
+  function renderMode() {
+    var last = null;
+    try { last = localStorage.getItem(MODE_KEY); } catch (e) {}
+    $("btn-mode-kuma").classList.toggle("last", last === "kuma");
+    $("btn-mode-solid").classList.toggle("last", last === "solid");
+  }
+
+  function chooseMode(next) {
+    mode = next === "solid" ? "solid" : "kuma";
+    try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
+    showScreen(mode === "solid" ? "solid-home" : "home");
+  }
+
   function boot() {
     bind();
+    renderMode();
     loadImages(function () {
       buildTemplates();
-      showScreen("home");
+      showScreen("mode");
       startSolver();
     });
   }
@@ -1032,6 +1241,7 @@
       return Kuma.cellsFromState(st);
     },
     loadCells: function (cells) {
+      mode = "kuma";
       reviewCells = cells.map(function (c) { return { tile: c.tile, rot: c.rot, confidence: 1, low: false }; });
       showScreen("review");
       renderReview();
@@ -1040,7 +1250,25 @@
       reviewCells = cells;
       startSolve();
     },
-    pictureSolvedNow: function () { return guide ? Kuma.pictureSolved(guide.state) && guide.index >= guide.moves.length : false; },
+    pictureSolvedNow: function () {
+      if (!guide || guide.index < guide.moves.length) return false;
+      if (mode !== "solid") return Kuma.pictureSolved(guide.state);
+      var fs = Kuma.snapshot(guide.state);
+      for (var i = 0; i < 54; i++) if (Math.floor(fs[i].tile / 9) !== Math.floor(i / 9)) return false;
+      return true;
+    },
+    setMode: function (next) { chooseMode(next); },
+    currentMode: function () { return mode; },
+    loadSolidColors: function (colorStr, centers) {
+      mode = "solid";
+      solidCenters = centers || solidCenters;
+      reviewCells = colorStr.split("").map(function (ch) {
+        return { face: Solid.FACES.indexOf(ch), rot: 0, confidence: 1, low: false };
+      });
+      showScreen("review");
+      renderReview();
+    },
+    classifySolidSamples: function (faceSamples) { return Solid.classifyScan(faceSamples); },
     guideInfo: function () { return guide ? { index: guide.index, total: guide.moves.length, moves: guide.moves.slice(), yaw: guide.yaw, pitch: guide.pitch } : null; },
     setView: function (yaw, pitch) {
       if (!guide) return;
