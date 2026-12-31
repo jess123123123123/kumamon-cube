@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="熊本熊方塊">
+  <meta name="robots" content="noindex, nofollow">
+  <title>熊本熊魔術方塊</title>
+  <script>
+  try { if (localStorage.getItem("kid-game-ok") === "1") document.documentElement.classList.add("gate-open"); } catch (e) {}
+  </script>
+  <style>
+:root {
+  --bg1: #7ec8f8;
+  --bg2: #ffe08a;
+  --card: #fffdf8;
+  --ink: #2b2418;
+  --accent: #ff7a59;
+  --ok: #2fa36b;
+  --soft: #fff3c8;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", sans-serif;
+  color: var(--ink);
+  background: #f6f1e7;
+}
+body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+button, .file-btn {
+  font-family: inherit;
+  border: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.primary {
+  min-height: 56px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 800;
+  box-shadow: 0 6px 0 #d45638;
+}
+.primary:active { transform: translateY(3px); box-shadow: 0 3px 0 #d45638; }
+.primary:disabled, .ghost:disabled { opacity: 0.45; }
+
+/* 進場密碼：蓋在選單前面，答對才進遊戲 */
+#gate {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px;
+  background: linear-gradient(180deg, var(--bg1) 0%, #b8e3ff 40%, var(--bg2) 100%);
+}
+html.gate-open #gate { display: none; }
+.gate-card {
+  width: min(100%, 440px);
+  background: var(--card);
+  border-radius: 32px;
+  box-shadow: 0 10px 0 #e6d7b8, 0 16px 32px rgba(40, 60, 90, 0.14);
+  padding: 32px 24px 28px;
+  text-align: center;
+}
+.gate-card h2 {
+  margin: 0 0 18px;
+  font-size: clamp(2rem, 8vw, 2.8rem);
+}
+.gate-input {
+  width: 100%;
+  min-height: 84px;
+  margin: 0 0 8px;
+  padding: 8px 16px;
+  border-radius: 24px;
+  border: 4px solid #ffe08a;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 2.4rem;
+  font-weight: 800;
+  text-align: center;
+  letter-spacing: 0.28em;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.gate-input:focus { outline: 3px solid #ff7a59; outline-offset: 2px; }
+.gate-msg {
+  min-height: 1.6em;
+  margin: 4px 0 14px;
+  color: #c45a2a;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+.gate-card .primary { width: 100%; min-width: 0; }
+.party { font-size: clamp(2.6rem, 12vw, 4.6rem); margin-bottom: 6px; }
+
+#app { display: none; min-height: 100dvh; }
+html.gate-open #app { display: block; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 14px 14px 28px; }
+.screen { display: none; }
+.screen.active { display: block; }
+h1 { margin: 8px 0 6px; font-size: clamp(1.8rem, 7vw, 2.4rem); line-height: 1.2; }
+h2 { margin: 0 0 8px; font-size: 1.45rem; }
+p { line-height: 1.55; }
+.card {
+  background: #fff;
+  border-radius: 22px;
+  padding: 16px;
+  box-shadow: 0 8px 20px rgba(60, 40, 20, 0.08);
+  margin: 12px 0;
+}
+.hold {
+  background: #1d1d1d;
+  color: #fff;
+  border-radius: 18px;
+  padding: 12px 14px;
+  font-weight: 700;
+}
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.row > * { flex: 1; }
+.ghost {
+  min-height: 52px;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 800;
+  box-shadow: inset 0 0 0 2px #eadfcb;
+}
+.file-btn {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 52px; border-radius: 16px; background: #fff4d8;
+  font-weight: 800; box-shadow: inset 0 0 0 2px #f0d48a;
+}
+.file-btn input { display: none; }
+.stage {
+  position: relative;
+  background: #111;
+  border-radius: 20px;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  margin: 10px 0;
+}
+#camera, #camera-fallback { width: 100%; height: 100%; object-fit: cover; }
+#camera-fallback {
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; text-align: center; padding: 20px;
+}
+.overlay {
+  pointer-events: none;
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.overlay span {
+  width: min(72vw, 320px);
+  aspect-ratio: 1;
+  border: 3px solid #ffe08a;
+  border-radius: 8px;
+  box-shadow: 0 0 0 999px rgba(0,0,0,0.28);
+}
+.ref { width: 84px; height: 84px; border-radius: 12px; background: #222; }
+#crop-canvas { width: 100%; height: auto; touch-action: none; background: #111; border-radius: 16px; }
+.net { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.net-face { background: #fff; border-radius: 14px; padding: 6px; }
+.net-face.u { grid-column: 2; }
+.net-face.l { grid-column: 1; grid-row: 2; }
+.net-face.f { grid-column: 2; grid-row: 2; }
+.net-face.r { grid-column: 3; grid-row: 2; }
+.net-face.b { grid-column: 4; grid-row: 2; }
+.net-face.d { grid-column: 2; grid-row: 3; }
+.net-label { font-size: 0.78rem; font-weight: 800; text-align: center; margin-bottom: 4px; }
+.net-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.net-cell { padding: 0; background: #111; border-radius: 4px; aspect-ratio: 1; }
+.net-cell canvas { width: 100%; height: 100%; display: block; }
+.net-cell.low { outline: 3px solid #f0b429; }
+.mini { width: 100%; margin-top: 4px; min-height: 32px; border-radius: 8px; background: #f4efe6; font-weight: 700; }
+.error { color: #b42318; font-weight: 800; min-height: 1.4em; }
+#cube { width: 100%; height: min(78vw, 380px); display: block; touch-action: none; background: radial-gradient(circle at 50% 30%, #fff, #efe4d2); border-radius: 20px; }
+.step-text { font-size: clamp(1.5rem, 6vw, 2rem); font-weight: 900; margin: 6px 0; }
+#picker {
+  position: fixed; inset: 0; z-index: 20;
+  background: rgba(20, 16, 12, 0.55);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+#picker[hidden] { display: none; }
+.picker-card {
+  width: min(100%, 720px);
+  max-height: 86dvh;
+  overflow: auto;
+  background: #fffdf8;
+  border-radius: 22px 22px 0 0;
+  padding: 14px;
+}
+.picker-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pick { padding: 0; background: #111; border-radius: 6px; }
+.pick canvas { width: 100%; display: block; }
+#picker-preview { width: 72px; height: 72px; background: #111; border-radius: 8px; }
+.note { color: #5c5348; }
+  </style>
+</head>
+<body>
+  <div id="gate">
+    <form class="gate-card" id="gate-form" autocomplete="off" novalidate>
+      <div class="party" aria-hidden="true">🔒🌟</div>
+      <h2>請輸入密碼</h2>
+      <input id="gate-code" class="gate-input" type="text" inputmode="numeric" maxlength="8" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="請輸入密碼">
+      <p class="gate-msg" id="gate-msg" role="alert"></p>
+      <button class="primary" type="submit">開始玩</button>
+    </form>
+  </div>
+  <script>
+  (function () {
+    var HASH = "5df4de09309fadc804326572361795c3357927c51af508219e362ea727524661";
+    var KEY = "kid-game-ok";
+    var form = document.getElementById("gate-form");
+    var input = document.getElementById("gate-code");
+    var msg = document.getElementById("gate-msg");
+
+    function appEl() { return document.getElementById("app"); }
+
+    function unlock() {
+      document.documentElement.classList.add("gate-open");
+      var gate = document.getElementById("gate");
+      var app = appEl();
+      if (gate) gate.setAttribute("aria-hidden", "true");
+      if (app) app.removeAttribute("aria-hidden");
+      try { localStorage.setItem(KEY, "1"); } catch (e) {}
+    }
+
+    function deny() {
+      msg.textContent = "密碼不對，再試一次";
+      input.value = "";
+      input.focus();
+    }
+
+    function toHex(buf) {
+      var bytes = new Uint8Array(buf);
+      var s = "";
+      for (var i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, "0");
+      return s;
+    }
+
+    function applyRemembered() {
+      var app = appEl();
+      var remembered = false;
+      try { remembered = localStorage.getItem(KEY) === "1"; } catch (e) {}
+      if (remembered) unlock();
+      else if (app) app.setAttribute("aria-hidden", "true");
+    }
+    applyRemembered();
+    document.addEventListener("DOMContentLoaded", applyRemembered);
+
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var code = String(input.value || "").replace(/\D/g, "");
+      if (!code || !window.crypto || !crypto.subtle || typeof TextEncoder === "undefined") { deny(); return; }
+      crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)).then(function (digest) {
+        if (toHex(digest) === HASH) unlock();
+        else deny();
+      }).catch(deny);
+    });
+  })();
+  </script>
+
+  <div id="app" aria-hidden="true">
+    <div class="wrap">
+      <p id="status" class="note" role="status"></p>
+
+      <section id="screen-home" class="screen">
+        <h1>熊本熊魔術方塊</h1>
+        <p>拍下六面，確認圖案後，一步一步把熊本熊轉回來。</p>
+        <div class="card hold">拿法：上面是黑色徽章，前面是紅色 GO TO KUMAMOTO，左面是綠色揮手。</div>
+        <div class="card">
+          <p>中心不會跑到別面，所以可以用中心找到每一面。拍照時，請讓指定的那一側朝向畫面上方。</p>
+          <div class="row">
+            <button class="primary" id="btn-start" type="button">開始掃描</button>
+            <button class="ghost" id="btn-manual" type="button">改用手動輸入</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-scan" class="screen">
+        <p id="scan-step" class="note"></p>
+        <h2 id="scan-title"></h2>
+        <p id="scan-help"></p>
+        <canvas id="scan-ref" class="ref" width="84" height="84" aria-label="這一面完成時的樣子"></canvas>
+        <div class="stage">
+          <video id="camera" playsinline muted autoplay></video>
+          <div id="camera-fallback" hidden>無法開啟鏡頭，請改用相簿照片。</div>
+          <div class="overlay" aria-hidden="true"><span></span></div>
+        </div>
+        <div class="row">
+          <button class="primary" id="btn-shoot" type="button">拍照</button>
+          <label class="file-btn">從相簿選照片<input id="file-photo" type="file" accept="image/*"></label>
+        </div>
+      </section>
+
+      <section id="screen-crop" class="screen">
+        <h2>對準方塊的四個角</h2>
+        <p>拖曳四個圓點，讓框剛好包住這一面。</p>
+        <canvas id="crop-canvas"></canvas>
+        <div class="row" style="margin-top:12px">
+          <button class="ghost" id="btn-crop-back" type="button">重拍</button>
+          <button class="primary" id="btn-crop-ok" type="button">辨識這一面</button>
+        </div>
+      </section>
+
+      <section id="screen-review" class="screen">
+        <h2>檢查六面圖案</h2>
+        <p id="review-note" class="note"></p>
+        <div id="net" class="net"></div>
+        <p id="review-error" class="error" role="alert"></p>
+        <div class="row">
+          <button class="ghost" id="btn-review-back" type="button">重新掃描</button>
+          <button class="primary" id="btn-solve" type="button">開始解題</button>
+        </div>
+      </section>
+
+      <section id="screen-guide" class="screen">
+        <p id="hold-guide" class="hold"></p>
+        <canvas id="cube" width="360" height="360" aria-label="魔術方塊立體圖"></canvas>
+        <p id="step-count" class="note"></p>
+        <p id="step-text" class="step-text"></p>
+        <p id="step-note" class="note"></p>
+        <div class="row">
+          <button class="ghost" id="btn-prev" type="button">上一步</button>
+          <button class="primary" id="btn-next" type="button">下一步</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="ghost" id="btn-play" type="button">自動播放</button>
+          <button class="ghost" id="btn-rescan" type="button">我好像轉錯了</button>
+        </div>
+        <button class="ghost" id="btn-home" type="button" style="width:100%;margin-top:10px">回到開始</button>
+      </section>
+    </div>
+  </div>
+
+  <div id="picker" hidden>
+    <div class="picker-card">
+      <div class="row" style="align-items:center">
+        <canvas id="picker-preview" width="72" height="72"></canvas>
+        <button class="ghost" id="btn-picker-rot" type="button">旋轉這一塊</button>
+        <button class="primary" id="btn-picker-close" type="button">完成</button>
+      </div>
+      <p class="note">點下面的圖案來更換。方向不對就按「旋轉這一塊」。</p>
+      <div id="picker-grid" class="picker-grid"></div>
+    </div>
+  </div>
+
+  <script>window.KUMA_FACES = __KUMA_FACES__;</script>
+  <script>__CUBEJS__</script>
+  <script>__SOLVEJS__</script>
+  <script>__ENGINE__</script>
+  <script>__UI__</script>
+</body>
+</html>

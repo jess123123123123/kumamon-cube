@@ -1,0 +1,1057 @@
+/* Kumamon picture-cube guide UI. Traditional Chinese, mobile first. */
+(function () {
+  "use strict";
+
+  var Kuma = window.KumaEngine;
+  var FACE_INFO = Kuma.FACE_INFO;
+  var ART_ORDER = ["F", "D", "C", "A", "B", "E"];
+  var faceImages = {};
+  var tileCanvases = [];
+  var solverStarted = false;
+  var solverReady = false;
+
+  var scanIndex = 0;
+  var scans = [null, null, null, null, null, null];
+  var reviewCells = null;
+  var stream = null;
+  var cropState = null;
+  var guide = null;
+
+  var els = {};
+
+  function $(id) { return document.getElementById(id); }
+
+  function showScreen(name) {
+    ["home", "scan", "crop", "review", "guide"].forEach(function (id) {
+      $("screen-" + id).classList.toggle("active", id === name);
+    });
+    if (name !== "scan") stopCamera();
+  }
+
+  function setStatus(text) {
+    $("status").textContent = text || "";
+  }
+
+  function loadImages(done) {
+    var left = ART_ORDER.length;
+    ART_ORDER.forEach(function (art) {
+      var img = new Image();
+      img.onload = function () {
+        faceImages[art] = img;
+        left--;
+        if (!left) {
+          buildTiles();
+          done();
+        }
+      };
+      img.onerror = function () {
+        left--;
+        if (!left) done();
+      };
+      img.src = window.KUMA_FACES[art];
+    });
+  }
+
+  function buildTiles() {
+    tileCanvases = [];
+    for (var face = 0; face < 6; face++) {
+      var img = faceImages[FACE_INFO[face].art];
+      for (var i = 0; i < 9; i++) {
+        var r = Math.floor(i / 3), c = i % 3;
+        var src = document.createElement("canvas");
+        src.width = 64; src.height = 64;
+        var sctx = src.getContext("2d");
+        var sw = img.width / 3, sh = img.height / 3;
+        sctx.drawImage(img, c * sw, r * sh, sw, sh, 0, 0, 64, 64);
+        var rots = [];
+        for (var k = 0; k < 4; k++) {
+          var cv = document.createElement("canvas");
+          cv.width = 64; cv.height = 64;
+          var ctx = cv.getContext("2d");
+          ctx.translate(32, 32);
+          ctx.rotate(k * Math.PI / 2);
+          ctx.drawImage(src, -32, -32);
+          rots.push(cv);
+        }
+        tileCanvases[face * 9 + i] = rots;
+      }
+    }
+  }
+
+  function drawTile(canvas, tile, rot) {
+    var ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (tile == null || !tileCanvases[tile]) {
+      ctx.fillStyle = "#ddd";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    rot = ((rot % 4) + 4) % 4;
+    ctx.drawImage(tileCanvases[tile][rot], 0, 0, canvas.width, canvas.height);
+  }
+
+  function startSolver() {
+    if (solverStarted) return;
+    solverStarted = true;
+    setTimeout(function () {
+      try {
+        Kuma.ensureSolver(window.Cube);
+        Kuma.buildGenerators();
+        solverReady = true;
+      } catch (e) {
+        solverReady = false;
+        setStatus("解題準備失敗，請重新整理頁面。");
+      }
+    }, 30);
+  }
+
+  /* ---------- recognition ---------- */
+  function sampleCell(data, size, r, c) {
+    var cell = size / 3;
+    var inset = cell * 0.16;
+    var x0 = c * cell + inset, y0 = r * cell + inset;
+    var x1 = (c + 1) * cell - inset, y1 = (r + 1) * cell - inset;
+    var feat = new Float32Array(16 * 16 * 3);
+    for (var y = 0; y < 16; y++) {
+      for (var x = 0; x < 16; x++) {
+        var sx = Math.min(size - 1, Math.max(0, Math.round(x0 + (x + 0.5) * (x1 - x0) / 16)));
+        var sy = Math.min(size - 1, Math.max(0, Math.round(y0 + (y + 0.5) * (y1 - y0) / 16)));
+        var p = (sy * size + sx) * 4;
+        var o = (y * 16 + x) * 3;
+        feat[o] = data[p];
+        feat[o + 1] = data[p + 1];
+        feat[o + 2] = data[p + 2];
+      }
+    }
+    return feat;
+  }
+
+  var templates = null;
+  function buildTemplates() {
+    if (templates) return templates;
+    templates = [];
+    for (var face = 0; face < 6; face++) {
+      var img = faceImages[FACE_INFO[face].art];
+      var cv = document.createElement("canvas");
+      cv.width = 180; cv.height = 180;
+      var ctx = cv.getContext("2d");
+      ctx.drawImage(img, 0, 0, 180, 180);
+      var data = ctx.getImageData(0, 0, 180, 180).data;
+      for (var i = 0; i < 9; i++) {
+        templates.push(sampleCell(data, 180, Math.floor(i / 3), i % 3));
+      }
+    }
+    return templates;
+  }
+
+  function rotFeat(feat, k) {
+    k = ((k % 4) + 4) % 4;
+    if (!k) return feat;
+    var out = new Float32Array(feat.length);
+    for (var y = 0; y < 16; y++) {
+      for (var x = 0; x < 16; x++) {
+        var sx, sy;
+        if (k === 1) { sx = y; sy = 15 - x; }
+        else if (k === 2) { sx = 15 - x; sy = 15 - y; }
+        else { sx = 15 - y; sy = x; }
+        var src = (sy * 16 + sx) * 3;
+        var dst = (y * 16 + x) * 3;
+        out[dst] = feat[src];
+        out[dst + 1] = feat[src + 1];
+        out[dst + 2] = feat[src + 2];
+      }
+    }
+    return out;
+  }
+
+  function distFeat(a, b) {
+    var sum = 0;
+    for (var i = 0; i < a.length; i++) {
+      var d = a[i] - b[i];
+      sum += d * d;
+    }
+    return sum / a.length;
+  }
+
+  function matchFeat(feat) {
+    var temps = buildTemplates();
+    var best = { d: Infinity, tile: 0, rot: 0 };
+    var second = Infinity;
+    for (var t = 0; t < temps.length; t++) {
+      for (var k = 0; k < 4; k++) {
+        var d = distFeat(feat, rotFeat(temps[t], k));
+        if (d < best.d) {
+          second = best.d;
+          best = { d: d, tile: t, rot: k };
+        } else if (d < second) second = d;
+      }
+    }
+    var gap = second - best.d;
+    var confidence = Math.max(0, Math.min(1, gap / (best.d + 80)));
+    return { tile: best.tile, rot: best.rot, confidence: confidence, distance: best.d, low: confidence < 0.08 || best.d > 1800 };
+  }
+
+  function recognizeCanvas(cv) {
+    var ctx = cv.getContext("2d");
+    var data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+    var cells = [];
+    for (var i = 0; i < 9; i++) cells.push(matchFeat(sampleCell(data, cv.width, Math.floor(i / 3), i % 3)));
+    return cells;
+  }
+
+  /* ---------- camera / crop ---------- */
+  function stopCamera() {
+    if (stream) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null;
+    }
+    var video = $("camera");
+    if (video) video.srcObject = null;
+  }
+
+  function startCamera() {
+    var video = $("camera");
+    var fallback = $("camera-fallback");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      fallback.hidden = false;
+      video.hidden = true;
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 1280 } }
+    }).then(function (s) {
+      stream = s;
+      video.srcObject = s;
+      video.hidden = false;
+      fallback.hidden = true;
+      return video.play();
+    }).catch(function () {
+      fallback.hidden = false;
+      video.hidden = true;
+    });
+  }
+
+  function renderScan() {
+    var info = FACE_INFO[scanIndex];
+    $("scan-step").textContent = "第 " + (scanIndex + 1) + " / 6 面";
+    $("scan-title").textContent = "請拍「" + info.name + "」";
+    $("scan-help").textContent = "畫面上方對準「" + info.topHint + "」。中心應是" + info.detail + "。";
+    var thumb = $("scan-ref");
+    drawFaceThumb(thumb, scanIndex);
+    startCamera();
+  }
+
+  function drawFaceThumb(canvas, face) {
+    var ctx = canvas.getContext("2d");
+    var img = faceImages[FACE_INFO[face].art];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!img) return;
+    var solvedRot = solvedReadingRot(face);
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(solvedRot * Math.PI / 2);
+    ctx.drawImage(img, -canvas.width / 2, -canvas.height / 2, canvas.width, canvas.height);
+    ctx.restore();
+  }
+
+  function solvedReadingRot(face) {
+    return Kuma.readingRot(Kuma.PIC_UP[face], face);
+  }
+
+  function captureFrame() {
+    var video = $("camera");
+    if (!video.videoWidth) {
+      setStatus("鏡頭還沒準備好，也可以改用相簿照片。");
+      return;
+    }
+    var cv = document.createElement("canvas");
+    cv.width = video.videoWidth;
+    cv.height = video.videoHeight;
+    cv.getContext("2d").drawImage(video, 0, 0);
+    openCrop(cv);
+  }
+
+  function openCrop(sourceCanvas) {
+    stopCamera();
+    cropState = {
+      source: sourceCanvas,
+      corners: defaultCorners(sourceCanvas.width, sourceCanvas.height)
+    };
+    showScreen("crop");
+    drawCrop();
+  }
+
+  function defaultCorners(w, h) {
+    var side = Math.min(w, h) * 0.72;
+    var x = (w - side) / 2, y = (h - side) / 2;
+    return [
+      { x: x, y: y },
+      { x: x + side, y: y },
+      { x: x + side, y: y + side },
+      { x: x, y: y + side }
+    ];
+  }
+
+  function drawCrop() {
+    var canvas = $("crop-canvas");
+    var src = cropState.source;
+    var maxW = Math.min(window.innerWidth - 24, 520);
+    var scale = maxW / src.width;
+    canvas.width = Math.round(src.width * scale);
+    canvas.height = Math.round(src.height * scale);
+    canvas.dataset.scale = String(scale);
+    var ctx = canvas.getContext("2d");
+    ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#ffdf6b";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    cropState.corners.forEach(function (p, i) {
+      var x = p.x * scale, y = p.y * scale;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+    cropState.corners.forEach(function (p) {
+      ctx.fillStyle = "#ff7a59";
+      ctx.beginPath();
+      ctx.arc(p.x * scale, p.y * scale, 12, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function cropPointer(ev) {
+    var canvas = $("crop-canvas");
+    var rect = canvas.getBoundingClientRect();
+    var scale = Number(canvas.dataset.scale || "1");
+    var x = (ev.clientX - rect.left) * (canvas.width / rect.width) / scale;
+    var y = (ev.clientY - rect.top) * (canvas.height / rect.height) / scale;
+    return { x: x, y: y };
+  }
+
+  function bindCrop() {
+    var canvas = $("crop-canvas");
+    var drag = -1;
+    function down(ev) {
+      if (!cropState) return;
+      var p = cropPointer(ev);
+      var best = 0, bestD = Infinity;
+      cropState.corners.forEach(function (c, i) {
+        var d = (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      drag = best;
+      canvas.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    }
+    function move(ev) {
+      if (drag < 0 || !cropState) return;
+      var p = cropPointer(ev);
+      cropState.corners[drag] = {
+        x: Math.max(0, Math.min(cropState.source.width, p.x)),
+        y: Math.max(0, Math.min(cropState.source.height, p.y))
+      };
+      drawCrop();
+      ev.preventDefault();
+    }
+    function up() { drag = -1; }
+    canvas.addEventListener("pointerdown", down);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerup", up);
+    canvas.addEventListener("pointercancel", up);
+  }
+
+  function warpCrop() {
+    var src = cropState.source;
+    var c = cropState.corners;
+    var size = 180;
+    var out = document.createElement("canvas");
+    out.width = size; out.height = size;
+    var sctx = src.getContext("2d");
+    var srcData = sctx.getImageData(0, 0, src.width, src.height);
+    var dst = out.getContext("2d").createImageData(size, size);
+    var H = homography(
+      [{ x: 0, y: 0 }, { x: size - 1, y: 0 }, { x: size - 1, y: size - 1 }, { x: 0, y: size - 1 }],
+      c
+    );
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        var p = applyH(H, x, y);
+        var rgba = sampleBilinear(srcData, p.x, p.y);
+        var o = (y * size + x) * 4;
+        dst.data[o] = rgba[0];
+        dst.data[o + 1] = rgba[1];
+        dst.data[o + 2] = rgba[2];
+        dst.data[o + 3] = 255;
+      }
+    }
+    out.getContext("2d").putImageData(dst, 0, 0);
+    return out;
+  }
+
+  function homography(from, to) {
+    var A = [], b = [];
+    for (var i = 0; i < 4; i++) {
+      var x = from[i].x, y = from[i].y, u = to[i].x, v = to[i].y;
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    var h = solveLinear(A, b);
+    h.push(1);
+    return h;
+  }
+  function applyH(h, x, y) {
+    var w = h[6] * x + h[7] * y + h[8];
+    return { x: (h[0] * x + h[1] * y + h[2]) / w, y: (h[3] * x + h[4] * y + h[5]) / w };
+  }
+  function solveLinear(A, b) {
+    var n = b.length;
+    var M = A.map(function (row, i) { return row.concat([b[i]]); });
+    for (var col = 0; col < n; col++) {
+      var piv = col;
+      for (var r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+      var tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+      var div = M[col][col] || 1e-9;
+      for (var c = col; c <= n; c++) M[col][c] /= div;
+      for (var r2 = 0; r2 < n; r2++) {
+        if (r2 === col) continue;
+        var f = M[r2][col];
+        for (var c2 = col; c2 <= n; c2++) M[r2][c2] -= f * M[col][c2];
+      }
+    }
+    return M.map(function (row) { return row[n]; });
+  }
+  function sampleBilinear(img, x, y) {
+    var w = img.width, h = img.height;
+    if (x < 0 || y < 0 || x >= w - 1 || y >= h - 1) return [30, 30, 30];
+    var x0 = Math.floor(x), y0 = Math.floor(y);
+    var dx = x - x0, dy = y - y0;
+    function pix(px, py) {
+      var o = (py * w + px) * 4;
+      return [img.data[o], img.data[o + 1], img.data[o + 2]];
+    }
+    var p00 = pix(x0, y0), p10 = pix(x0 + 1, y0), p01 = pix(x0, y0 + 1), p11 = pix(x0 + 1, y0 + 1);
+    var out = [0, 0, 0];
+    for (var i = 0; i < 3; i++) {
+      out[i] = p00[i] * (1 - dx) * (1 - dy) + p10[i] * dx * (1 - dy) + p01[i] * (1 - dx) * dy + p11[i] * dx * dy;
+    }
+    return out;
+  }
+
+  function confirmCrop() {
+    var warped = warpCrop();
+    var cells = recognizeCanvas(warped);
+    scans[scanIndex] = { canvas: warped, cells: cells };
+    if (scanIndex < 5) {
+      scanIndex++;
+      showScreen("scan");
+      renderScan();
+    } else {
+      buildReviewFromScans();
+      showScreen("review");
+      renderReview();
+    }
+  }
+
+  function buildReviewFromScans() {
+    reviewCells = [];
+    for (var f = 0; f < 6; f++) {
+      var cells = scans[f] ? scans[f].cells : null;
+      for (var i = 0; i < 9; i++) {
+        if (!cells) reviewCells.push({ tile: null, rot: 0, confidence: 0, low: true });
+        else reviewCells.push({
+          tile: cells[i].tile,
+          rot: cells[i].rot,
+          confidence: cells[i].confidence,
+          low: cells[i].low
+        });
+      }
+    }
+  }
+
+  /* ---------- review ---------- */
+  var pickerIndex = -1;
+  function renderReview() {
+    var net = $("net");
+    net.innerHTML = "";
+    var layout = [
+      { face: 0, cls: "u" },
+      { face: 4, cls: "l" },
+      { face: 2, cls: "f" },
+      { face: 1, cls: "r" },
+      { face: 5, cls: "b" },
+      { face: 3, cls: "d" }
+    ];
+    layout.forEach(function (item) {
+      var box = document.createElement("div");
+      box.className = "net-face " + item.cls;
+      var label = document.createElement("div");
+      label.className = "net-label";
+      label.textContent = FACE_INFO[item.face].short;
+      box.appendChild(label);
+      var grid = document.createElement("div");
+      grid.className = "net-grid";
+      for (var i = 0; i < 9; i++) {
+        (function (idx) {
+          var cell = reviewCells[idx];
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "net-cell" + (cell.low ? " low" : "");
+          btn.setAttribute("aria-label", FACE_INFO[item.face].name + " 第 " + ((idx % 9) + 1) + " 格");
+          var cv = document.createElement("canvas");
+          cv.width = 48; cv.height = 48;
+          drawTile(cv, cell.tile, cell.rot);
+          btn.appendChild(cv);
+          btn.addEventListener("click", function () { openPicker(idx); });
+          grid.appendChild(btn);
+        })(item.face * 9 + i);
+      }
+      box.appendChild(grid);
+      var rot = document.createElement("button");
+      rot.type = "button";
+      rot.className = "mini";
+      rot.textContent = "轉這一面";
+      rot.addEventListener("click", function () { rotateReviewFace(item.face); });
+      box.appendChild(rot);
+      net.appendChild(box);
+    });
+    var low = reviewCells.filter(function (c) { return c.low || c.tile == null; }).length;
+    $("review-note").textContent = low
+      ? "有 " + low + " 格比較沒把握，已用黃框標出。點格子可以改圖案和方向。"
+      : "請看每一格是否正確。點格子可以修改，確認後再開始解題。";
+    $("review-error").textContent = "";
+  }
+
+  function rotateReviewFace(face) {
+    var old = reviewCells.slice(face * 9, face * 9 + 9);
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 3; c++) {
+        var srcR = 2 - c, srcC = r;
+        var src = old[srcR * 3 + srcC];
+        reviewCells[face * 9 + r * 3 + c] = {
+          tile: src.tile,
+          rot: ((src.rot || 0) + 1) % 4,
+          confidence: src.confidence,
+          low: src.low
+        };
+      }
+    }
+    renderReview();
+  }
+
+  function openPicker(idx) {
+    pickerIndex = idx;
+    $("picker").hidden = false;
+    var grid = $("picker-grid");
+    grid.innerHTML = "";
+    for (var t = 0; t < 54; t++) {
+      (function (tile) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pick";
+        var cv = document.createElement("canvas");
+        cv.width = 42; cv.height = 42;
+        drawTile(cv, tile, reviewCells[idx].rot || 0);
+        btn.appendChild(cv);
+        btn.addEventListener("click", function () {
+          reviewCells[idx].tile = tile;
+          reviewCells[idx].low = false;
+          reviewCells[idx].confidence = 1;
+          renderReview();
+          openPicker(idx);
+        });
+        grid.appendChild(btn);
+      })(t);
+    }
+    var preview = $("picker-preview");
+    drawTile(preview, reviewCells[idx].tile, reviewCells[idx].rot || 0);
+  }
+
+  function closePicker() {
+    $("picker").hidden = true;
+    pickerIndex = -1;
+  }
+
+  function rotatePicked() {
+    if (pickerIndex < 0) return;
+    reviewCells[pickerIndex].rot = ((reviewCells[pickerIndex].rot || 0) + 1) % 4;
+    reviewCells[pickerIndex].low = false;
+    drawTile($("picker-preview"), reviewCells[pickerIndex].tile, reviewCells[pickerIndex].rot);
+    renderReview();
+  }
+
+  function startSolve() {
+    var missing = reviewCells.some(function (c) { return c.tile == null; });
+    if (missing) {
+      $("review-error").textContent = "還有格子沒有圖案，請先補齊。";
+      return;
+    }
+    $("review-error").textContent = "正在計算步驟，請稍候…";
+    startSolver();
+    var tries = 0;
+    (function wait() {
+      if (!solverReady) {
+        tries++;
+        if (tries > 200) {
+          $("review-error").textContent = "解題準備太久，請重新整理後再試。";
+          return;
+        }
+        setTimeout(wait, 50);
+        return;
+      }
+      var res = Kuma.solveCells(reviewCells, window.Cube);
+      if (!res.ok) {
+        $("review-error").textContent = res.error;
+        return;
+      }
+      beginGuide(Kuma.stateFromCells(reviewCells), res.moves);
+    })();
+  }
+
+  /* ---------- 3D guide ---------- */
+  function beginGuide(state, moves) {
+    guide = {
+      state: Kuma.cloneState(state),
+      start: Kuma.cloneState(state),
+      moves: moves,
+      index: 0,
+      yaw: -0.7,
+      pitch: 0.55,
+      anim: null,
+      playing: false,
+      timer: null
+    };
+    showScreen("guide");
+    renderGuide();
+    drawCube();
+  }
+
+  function moveText(move) {
+    var names = { U: "上面", R: "右面", F: "前面", D: "下面", L: "左面", B: "後面" };
+    var face = names[move.charAt(0)];
+    if (move.charAt(1) === "2") return face + "轉 180°";
+    if (move.charAt(1) === "'") return face + "逆時針轉 90°";
+    return face + "順時針轉 90°";
+  }
+
+  function renderGuide() {
+    var total = guide.moves.length;
+    $("hold-guide").textContent = "請保持：上面是黑色徽章，前面是紅色 GO TO，左面是綠色揮手。轉的時候不要整顆換方向。";
+    if (!total) {
+      $("step-count").textContent = "已經完成";
+      $("step-text").textContent = "圖案已經是完成的樣子，不用再轉。";
+      $("step-note").textContent = "";
+    } else if (guide.index >= total) {
+      $("step-count").textContent = "完成 " + total + " / " + total;
+      $("step-text").textContent = "六面圖案都應該轉回來了。";
+      $("step-note").textContent = "如果還有一面不對，請按「我好像轉錯了」重新掃描。";
+    } else {
+      var mv = guide.moves[guide.index];
+      $("step-count").textContent = "第 " + (guide.index + 1) + " / " + total + " 步";
+      $("step-text").textContent = moveText(mv);
+      $("step-note").textContent = "記號 " + mv + "。順時針是看著那一面來轉。";
+    }
+    $("btn-prev").disabled = guide.index <= 0 || !!guide.anim;
+    $("btn-next").disabled = guide.index >= total || !!guide.anim;
+  }
+
+  function projectFactory(canvas) {
+    var cx = canvas.width / 2, cy = canvas.height / 2 + 6;
+    var scale = Math.min(canvas.width, canvas.height) * 0.24;
+    var dist = 8.6;
+    var cp = Math.cos(guide.pitch), sp = Math.sin(guide.pitch);
+    var cyaw = Math.cos(guide.yaw), syaw = Math.sin(guide.yaw);
+    // Orbit camera. Negative yaw looks from the left, positive pitch from above.
+    var eye = [dist * syaw * cp, dist * sp, dist * cyaw * cp];
+    var fx = -eye[0] / dist, fy = -eye[1] / dist, fz = -eye[2] / dist;
+    var rx = -fz, rz = fx;
+    var rl = Math.sqrt(rx * rx + rz * rz) || 1;
+    rx /= rl; rz /= rl;
+    var ux = -rz * fy;
+    var uy = rz * fx - rx * fz;
+    var uz = rx * fy;
+    function project(p) {
+      var vx = p[0] - eye[0], vy = p[1] - eye[1], vz = p[2] - eye[2];
+      var camx = vx * rx + vz * rz;
+      var camy = vx * ux + vy * uy + vz * uz;
+      var camz = vx * fx + vy * fy + vz * fz;
+      var persp = dist / Math.max(camz, 0.4);
+      return { x: cx + camx * scale * persp, y: cy - camy * scale * persp, z: camz };
+    }
+    project.eye = eye;
+    return project;
+  }
+
+  function faceCorners(facelet, stickerUp, turn) {
+    var g = Kuma.GEOM[facelet];
+    var n = g.n, up = Kuma.READ_UP[g.face], right = Kuma.READ_RIGHT[g.face];
+    // Engine facelets sit on plane 1 with spacing 1, so each face spans 3.
+    // Push the drawing plane out to 1.5 so neighboring faces meet at the edges.
+    var pos = [g.pos[0] + n[0] * 0.5, g.pos[1] + n[1] * 0.5, g.pos[2] + n[2] * 0.5];
+    var picUp = stickerUp;
+    if (turn && Math.round(g.pos[0] * turn.axis[0] + g.pos[1] * turn.axis[1] + g.pos[2] * turn.axis[2]) === 1) {
+      pos = rotateAround(pos, turn.axis, turn.angle);
+      n = rotateAround(n, turn.axis, turn.angle);
+      up = rotateAround(up, turn.axis, turn.angle);
+      right = rotateAround(right, turn.axis, turn.angle);
+      picUp = rotateAround(picUp, turn.axis, turn.angle);
+    }
+    function add(a, b, s) { return [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s]; }
+    var c = [
+      add(add(pos, right, -0.5), up, 0.5),
+      add(add(pos, right, 0.5), up, 0.5),
+      add(add(pos, right, 0.5), up, -0.5),
+      add(add(pos, right, -0.5), up, -0.5)
+    ];
+    return { corners: c, n: n, up: up, right: right, picUp: picUp };
+  }
+
+  function tileTurn(picUp, up, right) {
+    if (dot3(picUp, up) > 0.5) return 0;
+    if (dot3(picUp, right) > 0.5) return 1;
+    if (dot3(picUp, up) < -0.5) return 2;
+    if (dot3(picUp, right) < -0.5) return 3;
+    return 0;
+  }
+
+  function rotateAround(v, axis, angle) {
+    var c = Math.cos(angle), s = Math.sin(angle);
+    var cx = axis[1] * v[2] - axis[2] * v[1];
+    var cy = axis[2] * v[0] - axis[0] * v[2];
+    var cz = axis[0] * v[1] - axis[1] * v[0];
+    var d = axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+    return [
+      v[0] * c + cx * s + axis[0] * d * (1 - c),
+      v[1] * c + cy * s + axis[1] * d * (1 - c),
+      v[2] * c + cz * s + axis[2] * d * (1 - c)
+    ];
+  }
+
+  function drawCube() {
+    var canvas = $("cube");
+    var rect = canvas.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(280, Math.round(rect.width * dpr));
+    canvas.height = Math.max(220, Math.round(rect.height * dpr));
+    var ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!guide) return;
+    var proj = projectFactory(canvas);
+    var fs = Kuma.snapshot(guide.state);
+    var turn = guide.anim;
+    var items = [];
+    for (var i = 0; i < 54; i++) {
+      var geom = faceCorners(i, fs[i].up, turn);
+      var pts = geom.corners.map(proj);
+      var depth = (pts[0].z + pts[1].z + pts[2].z + pts[3].z) / 4;
+      var cx3 = (geom.corners[0][0] + geom.corners[1][0] + geom.corners[2][0] + geom.corners[3][0]) / 4;
+      var cy3 = (geom.corners[0][1] + geom.corners[1][1] + geom.corners[2][1] + geom.corners[3][1]) / 4;
+      var cz3 = (geom.corners[0][2] + geom.corners[1][2] + geom.corners[2][2] + geom.corners[3][2]) / 4;
+      var facing = geom.n[0] * (proj.eye[0] - cx3) + geom.n[1] * (proj.eye[1] - cy3) + geom.n[2] * (proj.eye[2] - cz3);
+      if (facing < 0.04) continue;
+      items.push({ pts: pts, depth: depth, tile: fs[i].tile, rot: tileTurn(geom.picUp, geom.up, geom.right) });
+    }
+    items.sort(function (a, b) { return b.depth - a.depth; });
+    items.forEach(function (item) {
+      drawSticker(ctx, item.pts, item.tile, item.rot);
+    });
+    if (guide.index < guide.moves.length) drawArrow(ctx, proj, guide.moves[guide.index]);
+  }
+
+  function drawSticker(ctx, pts, tile, rot) {
+    var canvasTile = tileCanvases[tile] ? tileCanvases[tile][rot] : null;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (var i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.fillStyle = "#d5d0c8";
+    ctx.fill();
+    if (canvasTile && !window.KUMA_STROKE_ONLY) drawImageQuad(ctx, canvasTile, pts);
+    ctx.strokeStyle = "rgba(0,0,0,0.55)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (var j = 1; j < 4; j++) ctx.lineTo(pts[j].x, pts[j].y);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  function dot3(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+  function drawAffinePatch(ctx, img, sx, sy, sw, sh, p00, p10, p01) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(p00.x, p00.y);
+    ctx.lineTo(p10.x, p10.y);
+    ctx.lineTo(p10.x + (p01.x - p00.x), p10.y + (p01.y - p00.y));
+    ctx.lineTo(p01.x, p01.y);
+    ctx.closePath();
+    ctx.clip();
+    var dx1 = (p10.x - p00.x) / sw, dy1 = (p10.y - p00.y) / sw;
+    var dx2 = (p01.x - p00.x) / sh, dy2 = (p01.y - p00.y) / sh;
+    ctx.transform(dx1, dy1, dx2, dy2, p00.x - dx1 * sx - dx2 * sy, p00.y - dy1 * sx - dy2 * sy);
+    ctx.drawImage(img, sx, sy, sw, sh, sx, sy, sw, sh);
+    ctx.restore();
+  }
+
+  function inflatePatch(p00, p10, p11, p01, px) {
+    var cx = (p00.x + p10.x + p11.x + p01.x) / 4;
+    var cy = (p00.y + p10.y + p11.y + p01.y) / 4;
+    function push(p) {
+      var dx = p.x - cx, dy = p.y - cy;
+      var len = Math.sqrt(dx * dx + dy * dy) || 1;
+      return { x: p.x + dx / len * px, y: p.y + dy / len * px };
+    }
+    return [push(p00), push(p10), push(p11), push(p01)];
+  }
+
+  function drawImageQuad(ctx, img, pts) {
+    // A single affine map cannot follow a perspective quad, so the picture
+    // slides off the sticker when a face is viewed at an angle. Subdivide the
+    // sticker and place each patch with the quad homography. The sticker clip
+    // keeps a patch from painting the neighbouring face, and a small overlap
+    // hides the seams between patches.
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+    ctx.lineTo(pts[2].x, pts[2].y);
+    ctx.lineTo(pts[3].x, pts[3].y);
+    ctx.closePath();
+    ctx.clip();
+    var H = homography(
+      [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
+      [{ x: pts[0].x, y: pts[0].y }, { x: pts[1].x, y: pts[1].y }, { x: pts[2].x, y: pts[2].y }, { x: pts[3].x, y: pts[3].y }]
+    );
+    var n = 8;
+    var sw = img.width, sh = img.height;
+    function corner(u, v) {
+      var p = applyH(H, u, v);
+      return { x: p.x, y: p.y };
+    }
+    for (var j = 0; j < n; j++) {
+      for (var i = 0; i < n; i++) {
+        var u0 = i / n, v0 = j / n, u1 = (i + 1) / n, v1 = (j + 1) / n;
+        var q = inflatePatch(corner(u0, v0), corner(u1, v0), corner(u1, v1), corner(u0, v1), 0.85);
+        drawAffinePatch(
+          ctx, img,
+          u0 * sw, v0 * sh, (u1 - u0) * sw, (v1 - v0) * sh,
+          q[0], q[1], q[3]
+        );
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawArrow(ctx, proj, move) {
+    var face = Kuma.FACES.indexOf(move.charAt(0));
+    var n = Kuma.NORMAL[face];
+    var up = Kuma.READ_UP[face];
+    var right = Kuma.READ_RIGHT[face];
+    var center = [n[0] * 2.15, n[1] * 2.15, n[2] * 2.15];
+    var a = proj(center);
+    var dir = move.charAt(1) === "'" ? -1 : 1;
+    var tip = proj([
+      center[0] + right[0] * 0.7 * dir + up[0] * 0.15,
+      center[1] + right[1] * 0.7 * dir + up[1] * 0.15,
+      center[2] + right[2] * 0.7 * dir + up[2] * 0.15
+    ]);
+    ctx.strokeStyle = "#fff4c2";
+    ctx.fillStyle = "#fff4c2";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(tip.x, tip.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function animateMove(move, done) {
+    var face = Kuma.FACES.indexOf(move.charAt(0));
+    var times = move.charAt(1) === "2" ? 2 : 1;
+    var dir = move.charAt(1) === "'" ? 1 : -1;
+    var target = dir * times * Math.PI / 2;
+    var start = performance.now();
+    var dur = 380 * times;
+    guide.anim = { axis: Kuma.NORMAL[face], angle: 0 };
+    function frame(now) {
+      var t = Math.min(1, (now - start) / dur);
+      guide.anim.angle = target * t;
+      drawCube();
+      if (t < 1) requestAnimationFrame(frame);
+      else {
+        guide.anim = null;
+        Kuma.applyMove(guide.state, move);
+        drawCube();
+        done();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function goNext() {
+    if (!guide || guide.anim || guide.index >= guide.moves.length) return;
+    var mv = guide.moves[guide.index];
+    animateMove(mv, function () {
+      guide.index++;
+      renderGuide();
+      if (guide.playing) schedulePlay();
+    });
+    renderGuide();
+  }
+  function goPrev() {
+    if (!guide || guide.anim || guide.index <= 0) return;
+    stopPlay();
+    var mv = guide.moves[guide.index - 1];
+    var inv = mv.charAt(1) === "2" ? mv : mv.charAt(1) === "'" ? mv.charAt(0) : mv.charAt(0) + "'";
+    animateMove(inv, function () {
+      guide.index--;
+      renderGuide();
+    });
+    renderGuide();
+  }
+  function schedulePlay() {
+    stopPlay();
+    if (!guide || guide.index >= guide.moves.length) { guide.playing = false; $("btn-play").textContent = "自動播放"; return; }
+    guide.timer = setTimeout(goNext, 700);
+  }
+  function stopPlay() {
+    if (guide && guide.timer) clearTimeout(guide.timer);
+    if (guide) guide.timer = null;
+  }
+  function togglePlay() {
+    if (!guide) return;
+    guide.playing = !guide.playing;
+    $("btn-play").textContent = guide.playing ? "暫停" : "自動播放";
+    if (guide.playing) schedulePlay();
+    else stopPlay();
+  }
+
+  function bindCubeDrag() {
+    var canvas = $("cube");
+    var last = null;
+    canvas.addEventListener("pointerdown", function (ev) {
+      last = { x: ev.clientX, y: ev.clientY };
+      canvas.setPointerCapture(ev.pointerId);
+    });
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!last || !guide) return;
+      guide.yaw += (ev.clientX - last.x) * 0.01;
+      guide.pitch += (ev.clientY - last.y) * 0.01;
+      guide.pitch = Math.max(-1.1, Math.min(1.1, guide.pitch));
+      last = { x: ev.clientX, y: ev.clientY };
+      drawCube();
+    });
+    canvas.addEventListener("pointerup", function () { last = null; });
+  }
+
+  /* ---------- boot ---------- */
+  function bind() {
+    $("btn-start").addEventListener("click", function () {
+      scanIndex = 0;
+      scans = [null, null, null, null, null, null];
+      showScreen("scan");
+      renderScan();
+      startSolver();
+    });
+    $("btn-manual").addEventListener("click", function () {
+      reviewCells = [];
+      for (var i = 0; i < 54; i++) reviewCells.push({ tile: null, rot: 0, confidence: 0, low: true });
+      showScreen("review");
+      renderReview();
+      startSolver();
+    });
+    $("btn-shoot").addEventListener("click", captureFrame);
+    $("file-photo").addEventListener("change", function (ev) {
+      var file = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      if (!file) return;
+      var img = new Image();
+      img.onload = function () {
+        var cv = document.createElement("canvas");
+        cv.width = img.width; cv.height = img.height;
+        cv.getContext("2d").drawImage(img, 0, 0);
+        openCrop(cv);
+      };
+      img.src = URL.createObjectURL(file);
+    });
+    $("btn-crop-back").addEventListener("click", function () {
+      showScreen("scan");
+      renderScan();
+    });
+    $("btn-crop-ok").addEventListener("click", confirmCrop);
+    $("btn-review-back").addEventListener("click", function () {
+      scanIndex = 0;
+      showScreen("scan");
+      renderScan();
+    });
+    $("btn-solve").addEventListener("click", startSolve);
+    $("btn-picker-rot").addEventListener("click", rotatePicked);
+    $("btn-picker-close").addEventListener("click", closePicker);
+    $("btn-next").addEventListener("click", function () { stopPlay(); if (guide) guide.playing = false; $("btn-play").textContent = "自動播放"; goNext(); });
+    $("btn-prev").addEventListener("click", goPrev);
+    $("btn-play").addEventListener("click", togglePlay);
+    $("btn-rescan").addEventListener("click", function () {
+      stopPlay();
+      scanIndex = 0;
+      scans = [null, null, null, null, null, null];
+      showScreen("scan");
+      renderScan();
+    });
+    $("btn-home").addEventListener("click", function () {
+      stopPlay();
+      showScreen("home");
+    });
+    bindCrop();
+    bindCubeDrag();
+    window.addEventListener("resize", function () {
+      if ($("screen-guide").classList.contains("active")) drawCube();
+      if ($("screen-crop").classList.contains("active") && cropState) drawCrop();
+    });
+  }
+
+  function boot() {
+    bind();
+    loadImages(function () {
+      buildTemplates();
+      showScreen("home");
+      startSolver();
+    });
+  }
+
+  window.KumaDebug = {
+    recognizeCanvas: recognizeCanvas,
+    solveCells: function (cells) { return Kuma.solveCells(cells, window.Cube); },
+    cellsFromState: function (st) { return Kuma.cellsFromState(st); },
+    solvedCells: function () { return Kuma.cellsFromState(Kuma.solvedState()); },
+    scrambleCells: function (n) {
+      var st = Kuma.solvedState();
+      Kuma.applyAlg(st, Kuma.scrambleAlg(n || 20));
+      return Kuma.cellsFromState(st);
+    },
+    loadCells: function (cells) {
+      reviewCells = cells.map(function (c) { return { tile: c.tile, rot: c.rot, confidence: 1, low: false }; });
+      showScreen("review");
+      renderReview();
+    },
+    beginGuideFromCells: function (cells) {
+      reviewCells = cells;
+      startSolve();
+    },
+    pictureSolvedNow: function () { return guide ? Kuma.pictureSolved(guide.state) && guide.index >= guide.moves.length : false; },
+    guideInfo: function () { return guide ? { index: guide.index, total: guide.moves.length, moves: guide.moves.slice(), yaw: guide.yaw, pitch: guide.pitch } : null; },
+    setView: function (yaw, pitch) {
+      if (!guide) return;
+      guide.yaw = yaw;
+      guide.pitch = pitch;
+      drawCube();
+    },
+    faceImages: function () { return faceImages; },
+    ready: function () { return solverReady && tileCanvases.length === 54; }
+  };
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
