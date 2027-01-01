@@ -10,12 +10,12 @@
   var solidSamples = [null, null, null, null, null, null];
   var solidCenters = null;
   var SOLID_SCAN = [
-    { name: "上面", top: "後面那一側", note: "讓前面那一側朝向畫面下方。" },
-    { name: "右面", top: "上面那一側", note: "讓上面朝向畫面上方。" },
-    { name: "前面", top: "上面那一側", note: "讓上面朝向畫面上方。" },
-    { name: "下面", top: "前面那一側", note: "讓前面朝向畫面上方。" },
-    { name: "左面", top: "上面那一側", note: "讓上面朝向畫面上方。" },
-    { name: "後面", top: "上面那一側", note: "讓上面朝向畫面上方。" }
+    { name: "上面" },
+    { name: "右面" },
+    { name: "前面" },
+    { name: "下面" },
+    { name: "左面" },
+    { name: "後面" }
   ];
   var ART_ORDER = ["F", "D", "C", "A", "B", "E"];
   var faceImages = {};
@@ -39,6 +39,7 @@
       $("screen-" + id).classList.toggle("active", id === name);
     });
     if (name !== "scan") stopCamera();
+    if (name !== "guide") hideCelebration();
   }
 
   function setStatus(text) {
@@ -253,7 +254,7 @@
     if (mode === "solid") {
       var solid = SOLID_SCAN[scanIndex];
       $("scan-title").textContent = "請拍「" + solid.name + "」";
-      $("scan-help").textContent = "畫面上方對準「" + solid.top + "」。" + solid.note + " 九宮格要對準九個色塊。";
+      $("scan-help").textContent = "這一面轉哪個方向都可以，只要九個色塊都拍清楚。程式會自己判斷方向。";
       drawSolidThumb(thumb);
     } else {
       var info = FACE_INFO[scanIndex];
@@ -313,12 +314,29 @@
     openCrop(cv);
   }
 
+  function canvasImage(sourceCanvas) {
+    var ctx = sourceCanvas.getContext("2d");
+    var img = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+    return { width: sourceCanvas.width, height: sourceCanvas.height, data: img.data };
+  }
+
   function openCrop(sourceCanvas) {
     stopCamera();
+    var detected = null;
+    try {
+      detected = Solid.detectSolidQuad(canvasImage(sourceCanvas));
+    } catch (e) {
+      detected = null;
+    }
+    var auto = !!(detected && detected.ok && detected.corners);
     cropState = {
       source: sourceCanvas,
-      corners: defaultCorners(sourceCanvas.width, sourceCanvas.height)
+      corners: auto ? detected.corners : defaultCorners(sourceCanvas.width, sourceCanvas.height),
+      auto: auto
     };
+    $("crop-help").textContent = auto
+      ? "已自動找到方塊。如果框沒有包住這一面，再拖曳四個圓點。"
+      : "沒有自動找到方塊，請拖曳四個圓點，讓框剛好包住這一面。";
     showScreen("crop");
     drawCrop();
   }
@@ -482,22 +500,59 @@
   function confirmCrop() {
     var warped = warpCrop();
     if (mode === "solid") {
-      var data = warped.getContext("2d").getImageData(0, 0, warped.width, warped.height).data;
-      solidSamples[scanIndex] = Solid.sampleFace(data, warped.width);
-      scans[scanIndex] = { canvas: warped, samples: solidSamples[scanIndex] };
+      var raw = warped.getContext("2d").getImageData(0, 0, warped.width, warped.height);
+      var lit = Solid.normalizeFaceLighting({ width: warped.width, height: warped.height, data: raw.data });
+      solidSamples[scanIndex] = Solid.sampleFace(lit.data, warped.width);
+      scans[scanIndex] = { canvas: warped, photo: cropState.source, samples: solidSamples[scanIndex] };
     } else {
       var cells = recognizeCanvas(warped);
-      scans[scanIndex] = { canvas: warped, cells: cells };
+      scans[scanIndex] = { canvas: warped, photo: cropState.source, cells: cells };
     }
     if (scanIndex < 5) {
       scanIndex++;
       showScreen("scan");
       renderScan();
     } else {
+      if (mode === "solid") orientSolidSamples();
       buildReviewFromScans();
       showScreen("review");
       renderReview();
     }
+  }
+
+  function orientSolidSamples() {
+    var ready = solidSamples.every(function (face) { return face && face.length === 9; });
+    if (!ready) return;
+    var oriented = Solid.orientSolidScan(solidSamples);
+    if (!oriented || !oriented.samples) return;
+    solidSamples = oriented.samples;
+    for (var f = 0; f < 6; f++) {
+      if (scans[f]) scans[f].samples = solidSamples[f];
+    }
+  }
+
+  function downloadScans() {
+    var ready = scans.filter(function (scan) { return scan && scan.canvas; });
+    if (!ready.length) {
+      setStatus("還沒有掃描照片可以下載。");
+      return;
+    }
+    var sheet = document.createElement("canvas");
+    var cell = 180;
+    sheet.width = cell * 3;
+    sheet.height = cell * 2;
+    var ctx = sheet.getContext("2d");
+    ctx.fillStyle = "#111";
+    ctx.fillRect(0, 0, sheet.width, sheet.height);
+    for (var i = 0; i < 6; i++) {
+      if (!scans[i] || !scans[i].canvas) continue;
+      var col = i % 3, row = Math.floor(i / 3);
+      ctx.drawImage(scans[i].canvas, col * cell, row * cell, cell, cell);
+    }
+    var link = document.createElement("a");
+    link.download = mode === "solid" ? "solid-cube-scans.jpg" : "kumamon-cube-scans.jpg";
+    link.href = sheet.toDataURL("image/jpeg", 0.92);
+    link.click();
   }
 
   function buildReviewFromScans() {
@@ -772,11 +827,15 @@
       pitch: 0.55,
       anim: null,
       playing: false,
-      timer: null
+      timer: null,
+      startedAt: Date.now(),
+      celebrated: false
     };
+    hideCelebration();
     showScreen("guide");
     renderGuide();
     drawCube();
+    if (!moves.length) showCelebration();
   }
 
   function moveText(move) {
@@ -816,8 +875,8 @@
   }
 
   function projectFactory(canvas) {
-    var cx = canvas.width / 2, cy = canvas.height / 2 + 6;
-    var scale = Math.min(canvas.width, canvas.height) * 0.24;
+    var cx = canvas.width / 2, cy = canvas.height / 2 - 10;
+    var scale = Math.min(canvas.width, canvas.height) * 0.165;
     var dist = 8.6;
     var cp = Math.cos(guide.pitch), sp = Math.sin(guide.pitch);
     var cyaw = Math.cos(guide.yaw), syaw = Math.sin(guide.yaw);
@@ -1064,12 +1123,80 @@
       guide.index++;
       renderGuide();
       drawCube();
-      if (guide.playing) schedulePlay();
+      if (guide.index >= guide.moves.length) showCelebration();
+      else if (guide.playing) schedulePlay();
     });
     renderGuide();
   }
+  function hideCelebration() {
+    var box = $("celebrate");
+    if (box) box.hidden = true;
+    if (guide) guide.confettiOn = false;
+  }
+
+  function showCelebration() {
+    if (!guide || guide.celebrated) return;
+    guide.celebrated = true;
+    guide.playing = false;
+    stopPlay();
+    $("btn-play").textContent = "自動播放";
+    var steps = guide.moves.length;
+    var seconds = Math.max(1, Math.round((Date.now() - (guide.startedAt || Date.now())) / 1000));
+    $("celebrate-steps").textContent = steps ? ("一共 " + steps + " 步") : "不用轉，已經完成";
+    $("celebrate-time").textContent = "用了 " + seconds + " 秒";
+    $("celebrate").hidden = false;
+    startConfetti();
+  }
+
+  function startConfetti() {
+    var canvas = $("confetti");
+    if (!canvas) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    var ctx = canvas.getContext("2d");
+    var colors = mode === "solid" && solidCenters
+      ? solidCenters.map(function (rgb) { return Solid.cssColor(rgb); })
+      : ["#f4f1ea", "#d7263d", "#1f9d55", "#f2c230", "#f08a1a", "#2f6fdb", "#2b2418"];
+    var bits = [];
+    for (var i = 0; i < 90; i++) {
+      bits.push({
+        x: Math.random() * canvas.width,
+        y: -Math.random() * canvas.height,
+        r: 6 + Math.random() * 8,
+        vy: 2.2 + Math.random() * 3.4,
+        vx: -1.4 + Math.random() * 2.8,
+        rot: Math.random() * Math.PI,
+        vr: -0.08 + Math.random() * 0.16,
+        color: colors[i % colors.length]
+      });
+    }
+    var started = performance.now();
+    guide.confettiOn = true;
+    function frame(now) {
+      if (!guide || !guide.confettiOn || $("celebrate").hidden) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      bits.forEach(function (bit) {
+        bit.x += bit.vx * dpr;
+        bit.y += bit.vy * dpr;
+        bit.rot += bit.vr;
+        if (bit.y > canvas.height + 20) bit.y = -12;
+        ctx.save();
+        ctx.translate(bit.x, bit.y);
+        ctx.rotate(bit.rot);
+        ctx.fillStyle = bit.color;
+        ctx.fillRect(-bit.r, -bit.r * 0.6, bit.r * 2, bit.r * 1.2);
+        ctx.restore();
+      });
+      if (now - started < 8000) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
   function goPrev() {
     if (!guide || guide.anim || guide.index <= 0) return;
+    hideCelebration();
+    if (guide) guide.celebrated = false;
     stopPlay();
     var mv = guide.moves[guide.index - 1];
     var inv = mv.charAt(1) === "2" ? mv : mv.charAt(1) === "'" ? mv.charAt(0) : mv.charAt(0) + "'";
@@ -1133,19 +1260,45 @@
       startSolver();
     });
     $("btn-shoot").addEventListener("click", captureFrame);
-    $("file-photo").addEventListener("change", function (ev) {
-      var file = ev.target.files && ev.target.files[0];
-      ev.target.value = "";
+    function loadPhotoFile(file) {
       if (!file) return;
+      function drawBitmap(source, width, height) {
+        var cv = document.createElement("canvas");
+        cv.width = width; cv.height = height;
+        cv.getContext("2d").drawImage(source, 0, 0);
+        openCrop(cv);
+      }
+      if (window.createImageBitmap) {
+        createImageBitmap(file, { imageOrientation: "from-image" }).then(function (bitmap) {
+          drawBitmap(bitmap, bitmap.width, bitmap.height);
+          if (bitmap.close) bitmap.close();
+        }).catch(function () {
+          loadPhotoImage(file);
+        });
+        return;
+      }
+      loadPhotoImage(file);
+    }
+    function loadPhotoImage(file) {
       var img = new Image();
       img.onload = function () {
         var cv = document.createElement("canvas");
         cv.width = img.width; cv.height = img.height;
         cv.getContext("2d").drawImage(img, 0, 0);
+        URL.revokeObjectURL(img.src);
         openCrop(cv);
       };
       img.src = URL.createObjectURL(file);
-    });
+    }
+    function bindPhotoInput(id) {
+      $(id).addEventListener("change", function (ev) {
+        var file = ev.target.files && ev.target.files[0];
+        ev.target.value = "";
+        loadPhotoFile(file);
+      });
+    }
+    bindPhotoInput("file-photo");
+    bindPhotoInput("file-camera");
     $("btn-crop-back").addEventListener("click", function () {
       showScreen("scan");
       renderScan();
@@ -1158,6 +1311,8 @@
       renderScan();
     });
     $("btn-solve").addEventListener("click", startSolve);
+    $("btn-download-scans").addEventListener("click", downloadScans);
+    $("btn-celebrate-close").addEventListener("click", hideCelebration);
     $("btn-picker-rot").addEventListener("click", rotatePicked);
     $("btn-picker-close").addEventListener("click", closePicker);
     $("btn-next").addEventListener("click", function () { stopPlay(); if (guide) guide.playing = false; $("btn-play").textContent = "自動播放"; goNext(); });
@@ -1269,6 +1424,9 @@
       renderReview();
     },
     classifySolidSamples: function (faceSamples) { return Solid.classifyScan(faceSamples); },
+    detectSolidQuad: function (image) { return Solid.detectSolidQuad(image); },
+    readSolidPhoto: function (image) { return Solid.readSolidPhoto(image); },
+    orientSolidScan: function (faceSamples) { return Solid.orientSolidScan(faceSamples); },
     guideInfo: function () { return guide ? { index: guide.index, total: guide.moves.length, moves: guide.moves.slice(), yaw: guide.yaw, pitch: guide.pitch } : null; },
     setView: function (yaw, pitch) {
       if (!guide) return;
