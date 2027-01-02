@@ -19,6 +19,8 @@
   ];
   var ART_ORDER = ["F", "D", "C", "A", "B", "E"];
   var faceImages = {};
+  var pictureRefs = {};
+  var pictureResult = null;
   var tileCanvases = [];
   var solverStarted = false;
   var solverReady = false;
@@ -46,23 +48,43 @@
     $("status").textContent = text || "";
   }
 
+  function imageDataFromImage(img) {
+    var cv = document.createElement("canvas");
+    cv.width = img.width;
+    cv.height = img.height;
+    var ctx = cv.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    var data = ctx.getImageData(0, 0, cv.width, cv.height);
+    return { width: cv.width, height: cv.height, data: data.data };
+  }
+
   function loadImages(done) {
-    var left = ART_ORDER.length;
+    var left = ART_ORDER.length * 2;
+    function finishOne() {
+      left--;
+      if (!left) {
+        buildTiles();
+        if (window.KumaRecognize && pictureRefs.A) {
+          try { KumaRecognize.prepareRefs(pictureRefs); } catch (e) {}
+        }
+        done();
+      }
+    }
     ART_ORDER.forEach(function (art) {
       var img = new Image();
       img.onload = function () {
         faceImages[art] = img;
-        left--;
-        if (!left) {
-          buildTiles();
-          done();
-        }
+        finishOne();
       };
-      img.onerror = function () {
-        left--;
-        if (!left) done();
-      };
+      img.onerror = finishOne;
       img.src = window.KUMA_FACES[art];
+      var ref = new Image();
+      ref.onload = function () {
+        pictureRefs[art] = imageDataFromImage(ref);
+        finishOne();
+      };
+      ref.onerror = finishOne;
+      ref.src = window.KUMA_REFS[art];
     });
   }
 
@@ -320,11 +342,32 @@
     return { width: sourceCanvas.width, height: sourceCanvas.height, data: img.data };
   }
 
+  function limitPictureCanvas(sourceCanvas) {
+    var maxSide = Math.max(sourceCanvas.width, sourceCanvas.height);
+    if (maxSide <= 1600) return sourceCanvas;
+    var scale = 1600 / maxSide;
+    var cv = document.createElement("canvas");
+    cv.width = Math.round(sourceCanvas.width * scale);
+    cv.height = Math.round(sourceCanvas.height * scale);
+    cv.getContext("2d").drawImage(sourceCanvas, 0, 0, cv.width, cv.height);
+    return cv;
+  }
+
   function openCrop(sourceCanvas) {
     stopCamera();
+    if (mode !== "solid") sourceCanvas = limitPictureCanvas(sourceCanvas);
     var detected = null;
     try {
-      detected = Solid.detectSolidQuad(canvasImage(sourceCanvas));
+      if (mode === "solid") detected = Solid.detectSolidQuad(canvasImage(sourceCanvas));
+      else if (window.KumaRecognize) {
+        var pictureDet = KumaRecognize.detect(canvasImage(sourceCanvas));
+        if (pictureDet && pictureDet.ok && pictureDet.corners) {
+          detected = {
+            ok: true,
+            corners: pictureDet.corners.map(function (p) { return { x: p[0], y: p[1] }; })
+          };
+        }
+      }
     } catch (e) {
       detected = null;
     }
@@ -497,16 +540,46 @@
     return out;
   }
 
+  function warpPictureFace() {
+    var src = canvasImage(cropState.source);
+    var corners = cropState.corners.map(function (p) { return [p.x, p.y]; });
+    var warped = KumaRecognize.warpPhoto(src, corners);
+    var out = document.createElement("canvas");
+    out.width = 600; out.height = 600;
+    var img = out.getContext("2d").createImageData(600, 600);
+    for (var i = 0, p = 0; i < warped.data.length; i += 3, p += 4) {
+      img.data[p] = warped.data[i];
+      img.data[p + 1] = warped.data[i + 1];
+      img.data[p + 2] = warped.data[i + 2];
+      img.data[p + 3] = 255;
+    }
+    out.getContext("2d").putImageData(img, 0, 0);
+    return out;
+  }
+
+  function canvasToRecognizeImage(cv) {
+    var raw = canvasImage(cv);
+    return KumaRecognize.rgbImage(raw);
+  }
+
+  function runPictureRecognize() {
+    var warps = [];
+    for (var i = 0; i < 6; i++) warps.push(canvasToRecognizeImage(scans[i].canvas));
+    pictureResult = KumaRecognize.recognizeWarps(warps, pictureRefs, ["第1張", "第2張", "第3張", "第4張", "第5張", "第6張"]);
+    window.KumaPictureResult = pictureResult;
+    return pictureResult;
+  }
+
   function confirmCrop() {
-    var warped = warpCrop();
     if (mode === "solid") {
-      var raw = warped.getContext("2d").getImageData(0, 0, warped.width, warped.height);
-      var lit = Solid.normalizeFaceLighting({ width: warped.width, height: warped.height, data: raw.data });
-      solidSamples[scanIndex] = Solid.sampleFace(lit.data, warped.width);
-      scans[scanIndex] = { canvas: warped, photo: cropState.source, samples: solidSamples[scanIndex] };
+      var warpedSolid = warpCrop();
+      var raw = warpedSolid.getContext("2d").getImageData(0, 0, warpedSolid.width, warpedSolid.height);
+      var lit = Solid.normalizeFaceLighting({ width: warpedSolid.width, height: warpedSolid.height, data: raw.data });
+      solidSamples[scanIndex] = Solid.sampleFace(lit.data, warpedSolid.width);
+      scans[scanIndex] = { canvas: warpedSolid, photo: cropState.source, samples: solidSamples[scanIndex] };
     } else {
-      var cells = recognizeCanvas(warped);
-      scans[scanIndex] = { canvas: warped, photo: cropState.source, cells: cells };
+      var warped = warpPictureFace();
+      scans[scanIndex] = { canvas: warped, photo: cropState.source, corners: cropState.corners };
     }
     if (scanIndex < 5) {
       scanIndex++;
@@ -514,6 +587,15 @@
       renderScan();
     } else {
       if (mode === "solid") orientSolidSamples();
+      if (mode !== "solid") {
+        setStatus("正在辨識六面圖案…");
+        try {
+          runPictureRecognize();
+          setStatus("");
+        } catch (err) {
+          setStatus("辨識失敗，請再檢查照片。");
+        }
+      }
       buildReviewFromScans();
       showScreen("review");
       renderReview();
@@ -568,6 +650,19 @@
       solidCenters = classified.centers;
       reviewCells = classified.cells.map(function (cell) {
         return { face: cell.face, rot: 0, confidence: cell.confidence, low: cell.low, rgb: cell.rgb };
+      });
+      return;
+    }
+    if (pictureResult && pictureResult.engineCells) {
+      reviewCells = pictureResult.engineCells.map(function (cell) {
+        return {
+          tile: cell.tile,
+          rot: cell.rot,
+          confidence: cell.confidence,
+          low: cell.low,
+          gap: cell.gap,
+          candidates: cell.candidates
+        };
       });
       return;
     }
@@ -1269,7 +1364,7 @@
         openCrop(cv);
       }
       if (window.createImageBitmap) {
-        createImageBitmap(file, { imageOrientation: "from-image" }).then(function (bitmap) {
+        createImageBitmap(file, { imageOrientation: "from-image", colorSpaceConversion: "none" }).then(function (bitmap) {
           drawBitmap(bitmap, bitmap.width, bitmap.height);
           if (bitmap.close) bitmap.close();
         }).catch(function () {
@@ -1387,6 +1482,18 @@
 
   window.KumaDebug = {
     recognizeCanvas: recognizeCanvas,
+    pictureResult: function () { return pictureResult; },
+    recognizeWarps: function (warps, names) {
+      pictureResult = KumaRecognize.recognizeWarps(warps, pictureRefs, names);
+      window.KumaPictureResult = pictureResult;
+      reviewCells = pictureResult.engineCells.map(function (cell) {
+        return { tile: cell.tile, rot: cell.rot, confidence: cell.confidence, low: cell.low, gap: cell.gap, candidates: cell.candidates };
+      });
+      mode = "kuma";
+      showScreen("review");
+      renderReview();
+      return pictureResult;
+    },
     solveCells: function (cells) { return Kuma.solveCells(cells, window.Cube); },
     cellsFromState: function (st) { return Kuma.cellsFromState(st); },
     solvedCells: function () { return Kuma.cellsFromState(Kuma.solvedState()); },

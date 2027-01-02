@@ -1,28 +1,40 @@
 # Stage A port progress
 
 Branch: `cursor/kumamon-cube-solver-372e`
-Goal: faithful JS port of the frozen picture-mode pipeline. No accuracy work. Stage B not started.
+Status: Stage A complete. Stage B not started. `main` and the live GitHub Pages site were not changed.
 
-## Status
-- Frozen pipeline hash confirmed: `pipeline_frozen.py` sha256 `731b098b607317476243c08ec91bcd21b87a50cb748efc5ffa9b0b085462bbd0`.
-- `cp4_recognizer_v1.py` and `cp4_recognizer_v2.py` were listed in `set2/freeze_sha256.txt` but were not in the uploaded archives. The scorer was reconstructed from the CP4/CP5 notes and checked against published predictions.
-- Reconstructed Python scorer (Lab, HOG, 16×16 spatial NCC, 3%+8% crops, no lighting correction, no background penalty) on the provided warps:
-  - set1 centers E C D F B A, orientation `[2,2,2,3,0,1]`, labels+rotations **54/54** vs `cp5_v1_pred.json`, best total 35.069 vs published 35.070
-  - set2 centers D E A B C F, orientation `[2,2,0,2,0,0]`, labels+rotations **54/54** vs `set2/pred.json`
-- Float scores are not identical to the missing original scorer, especially on set2. Acceptance is label parity.
-- Original detector `cp1_method2.detect` reproduced `corners_method2.json` for face1.
-- Next: port detection, warp, scoring, and assignment to JS; wire picture mode; measure parity, runtime, tests, and the set1 solve.
+## What landed
+- `src/recognize.js`: detection, 600×600 warp, scoring, Hungarian center assignment, 4096-orientation search, piece assignment, confidence, per-cell candidates, per-piece alternatives.
+- Picture mode uses that pipeline. Solid-mode capture upgrades are unchanged.
+- Frozen reference PNGs are in `assets/recognize/` and embedded by `tools/build.py`.
+- Album photos are decoded with `colorSpaceConversion: "none"` so browser pixels match the Pillow decode used by the frozen pipeline. The photos carry an ICC profile; the default browser decode shifted colors and broke set1.
 
-## Milestones
-- [x] Scorer reconstructed and checked against published labels
-- [ ] JS scoring parity on provided warps (set1 + set2)
-- [ ] JS detection parity on raw photos
-- [ ] Picture mode wired; candidates and piece alternatives exposed
-- [ ] Runtime, existing tests, set1 73-move solve
-- [ ] Review-net screenshots
+## Measurements
+Warp parity, provided 600×600 warps, identity+rotation:
+- set1 vs `cp5_v1_pred.json`: 54/54. Centers E C D F B A. Orientation `[2,2,2,3,0,1]`.
+- set2 vs `set2/pred.json`: 54/54. Centers D E A B C F. Orientation `[2,2,0,2,0,0]`.
 
-## Notes
-- Do not touch `main` or the live GitHub Pages site.
-- Keep solid-mode capture upgrades.
-- Passcode is unchanged and must not be printed.
-- Deviation: original CP4 feature source files were missing, so the JS port follows the reconstructed scorer that reproduces the published labels.
+Detection parity, raw photos, browser decode + canvas limit of the long side to 1600, then JS detect/warp/recognize:
+- set1: 54/54
+- set2: 54/54
+- Node corner deltas versus the frozen detector, after the same 1600 limit is not applied and the full photo is used: face1 7.40 px, face2 24.25, face3 2.56, face4 6.92, face5 16.22, face6 0.00, face7_rotated 0.00, s2face1 0.00, s2face2 7.72, s2face3 10.77, s2face4 28.06, s2face5 2.56, s2face6 0.00. Those Node warps also produced 54/54 on both six-face sets.
+
+Runtime, headless Chromium, CPU throttle 4×, phone viewport, reference features already prepared:
+- set1 full 6-face recognition: 11.76 s
+- set2 full 6-face recognition: 11.78 s
+- Target was under 10 s. Measured time is above that target.
+
+Existing tests:
+- `node tests/solver.test.mjs`: ALL PASSED
+- `node tests/solid.test.mjs`: ALL PASSED
+
+Set1 solve through `engine.js`: 73 moves, `pictureSolved` true, center orientations all 0.
+
+## Deviations
+- `cp4_recognizer_v1.py` and `cp4_recognizer_v2.py` were not in the uploaded archives. The scorer was reconstructed from the CP4/CP5 notes. Published labels and rotations match. Absolute scores are close on set1 and not identical on set2.
+- Browser photos are limited to a 1600 px long side before detection. The frozen script detects on the full photo and warps a Lanczos image whose long side is at most 1600. Label parity still holds.
+- Full 6-face recognition on the throttled browser measured about 11.8 s, above the 10 s target.
+
+## Screenshots
+- `/opt/cursor/artifacts/set1_review_net_phone.png`
+- `/opt/cursor/artifacts/set2_review_net_phone.png`
