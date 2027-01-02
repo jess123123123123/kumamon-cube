@@ -42,4 +42,10 @@ Set1 solve through `engine.js`: 73 moves, `pictureSolved` true, center orientati
 ## Stage B
 - B1 passed: picture review shows one photo face at a time. set1 and set2 each render 6 faces × 9 cells, and the displayed picks match the published labels and rotations 54/54.
 - Screenshots: `/opt/cursor/artifacts/b1_set1_face1_review.png`, `/opt/cursor/artifacts/b1_set2_face1_review.png`
-- B2 and B3 not finished yet.
+- B2 passed.
+  - All-correct path: 6 taps of 「這面都對」 reached a verified solve. set1 73 moves, set2 122 moves.
+  - Corrupted path: 4 injected errors per set, including a wrong rotation and a swapped pair. One picker tap fixed the first error; constrained reassignment restored the other three. Final match 54/54 on both sets, then a verified solve.
+  - Taps per injected error: set1 `[1,0,0,0]`, set2 `[1,0,0,0]`. Target was 1 tap per error; later errors needed 0 extra taps because reassignment restored them.
+- B3 passed: `tests/solver.test.mjs`, `tests/solid.test.mjs`, and `tests/review.test.mjs` all passed.
+- Optional recognition speedup was not started.
+- Screenshots: `/opt/cursor/artifacts/b2_face_review.png`, `/opt/cursor/artifacts/b2_picker.png`

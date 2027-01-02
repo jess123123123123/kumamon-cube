@@ -1803,7 +1803,7 @@
         pictureResult.pred[obs].rot = item.rot;
         pictureResult.pred[obs].rotation_cw = item.rot * 90;
         pictureResult.pred[obs].label = item.label;
-        pictureReview.locks[obs] = null;
+        pictureReview.locks[obs] = item.lock ? { artTile: item.artTile, rot: item.rot } : null;
       });
       pictureResult.engineCells = KumaRecognize.cellsForEngine(pictureResult);
       reviewCells = pictureResult.engineCells.map(function (cell) {
