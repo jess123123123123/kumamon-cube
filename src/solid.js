@@ -107,23 +107,507 @@
   function sampleFace(data, size) {
     var cells = [];
     var cell = size / 3;
+    // Sample the inner sticker only. Borders, glare, and neighboring seams stay out.
+    var inset = cell * 0.32;
     for (var i = 0; i < 9; i++) {
       var r = Math.floor(i / 3), c = i % 3;
-      var inset = cell * 0.28;
       var x0 = Math.round(c * cell + inset);
       var y0 = Math.round(r * cell + inset);
       var x1 = Math.round((c + 1) * cell - inset);
       var y1 = Math.round((r + 1) * cell - inset);
-      var rs = [], gs = [], bs = [];
+      var rs = [], gs = [], bs = [], lums = [];
       for (var y = y0; y < y1; y++) {
         for (var x = x0; x < x1; x++) {
           var o = (y * size + x) * 4;
           rs.push(data[o]); gs.push(data[o + 1]); bs.push(data[o + 2]);
+          lums.push(0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2]);
         }
       }
-      cells.push({ r: medianChannel(rs), g: medianChannel(gs), b: medianChannel(bs) });
+      var mid = medianChannel(lums.slice());
+      var keepR = [], keepG = [], keepB = [];
+      for (var p = 0; p < lums.length; p++) {
+        if (lums[p] + 28 < mid && lums[p] < mid * 0.62) continue;
+        keepR.push(rs[p]); keepG.push(gs[p]); keepB.push(bs[p]);
+      }
+      if (keepR.length < 8) {
+        keepR = rs; keepG = gs; keepB = bs;
+      }
+      cells.push({ r: medianChannel(keepR), g: medianChannel(keepG), b: medianChannel(keepB) });
     }
     return cells;
+  }
+
+  function rotateSamples(samples, k) {
+    k = ((k % 4) + 4) % 4;
+    var cur = samples.map(function (cell) { return { r: cell.r, g: cell.g, b: cell.b }; });
+    for (var t = 0; t < k; t++) {
+      var next = new Array(9);
+      for (var r = 0; r < 3; r++) {
+        for (var c = 0; c < 3; c++) next[r * 3 + c] = cur[(2 - c) * 3 + r];
+      }
+      cur = next;
+    }
+    return cur;
+  }
+
+  function normalizeFaceLighting(face) {
+    // Correct uneven light from the black plastic seams. Do not flatten sticker
+    // colors toward the face average, or white and yellow turn gray.
+    var w = face.width, h = face.height;
+    var src = face.data;
+    var lum = new Float32Array(w * h);
+    var i, p;
+    var dark = [];
+    for (i = 0, p = 0; i < lum.length; i++, p += 4) {
+      lum[i] = 0.2126 * src[p] + 0.7152 * src[p + 1] + 0.0722 * src[p + 2];
+      if (lum[i] < 58) dark.push(lum[i]);
+    }
+    var out = new Uint8ClampedArray(src.length);
+    if (dark.length < w * h * 0.04) {
+      out.set(src);
+      return { width: w, height: h, data: out };
+    }
+    dark.sort(function (a, b) { return a - b; });
+    var target = Math.max(16, dark[Math.floor(dark.length / 2)]);
+    var radius = Math.max(8, Math.round(Math.min(w, h) / 6));
+    var seam = new Float32Array(w * h);
+    var weight = new Float32Array(w * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        if (lum[y * w + x] >= 58) continue;
+        var x0 = Math.max(0, x - radius), x1 = Math.min(w - 1, x + radius);
+        var y0 = Math.max(0, y - radius), y1 = Math.min(h - 1, y + radius);
+        for (var yy = y0; yy <= y1; yy++) {
+          for (var xx = x0; xx <= x1; xx++) {
+            var idx = yy * w + xx;
+            seam[idx] += lum[y * w + x];
+            weight[idx] += 1;
+          }
+        }
+      }
+    }
+    for (i = 0, p = 0; i < lum.length; i++, p += 4) {
+      var local = weight[i] > 0 ? seam[i] / weight[i] : target;
+      var scale = clamp(target / Math.max(12, local), 0.78, 1.32);
+      out[p] = clamp(Math.round(src[p] * scale), 0, 255);
+      out[p + 1] = clamp(Math.round(src[p + 1] * scale), 0, 255);
+      out[p + 2] = clamp(Math.round(src[p + 2] * scale), 0, 255);
+      out[p + 3] = 255;
+    }
+    return { width: w, height: h, data: out };
+  }
+
+  function balanceSolidSamples(faceSamples) {
+    var mr = 0, mg = 0, mb = 0;
+    for (var f = 0; f < 6; f++) {
+      mr += faceSamples[f][4].r;
+      mg += faceSamples[f][4].g;
+      mb += faceSamples[f][4].b;
+    }
+    mr /= 6; mg /= 6; mb /= 6;
+    var gray = (mr + mg + mb) / 3;
+    var kr = clamp(gray / Math.max(mr, 1), 0.88, 1.14);
+    var kg = clamp(gray / Math.max(mg, 1), 0.88, 1.14);
+    var kb = clamp(gray / Math.max(mb, 1), 0.88, 1.14);
+    return faceSamples.map(function (face) {
+      return face.map(function (cell) {
+        return {
+          r: clamp(Math.round(cell.r * kr), 0, 255),
+          g: clamp(Math.round(cell.g * kg), 0, 255),
+          b: clamp(Math.round(cell.b * kb), 0, 255)
+        };
+      });
+    });
+  }
+
+  function orientSolidScan(faceSamples) {
+    if (!faceSamples || faceSamples.length !== 6) throw new Error("need 6 faces");
+    var balanced = faceSamples;
+    var best = null;
+    var rots = [0, 0, 0, 0, 0, 0];
+    function rotCost(list) {
+      var sum = 0;
+      for (var i = 0; i < 6; i++) sum += Math.min(list[i], 4 - list[i]);
+      return sum;
+    }
+    function consider() {
+      var oriented = [];
+      for (var f = 0; f < 6; f++) oriented.push(rotateSamples(balanced[f], rots[f]));
+      var classified = classifyScan(oriented);
+      var colors = facesToString(classified.cells);
+      var error = validateSolid(colors);
+      var conf = 0;
+      for (var i = 0; i < classified.cells.length; i++) conf += classified.cells[i].confidence;
+      var score = (error ? 0 : 100000) + conf * 20 - rotCost(rots);
+      if (!best || score > best.score) {
+        best = {
+          score: score,
+          rots: rots.slice(),
+          samples: oriented,
+          classified: classified,
+          colors: colors,
+          error: error,
+          ok: !error
+        };
+      }
+    }
+    function search(idx) {
+      if (idx === 6) {
+        consider();
+        return;
+      }
+      for (var k = 0; k < 4; k++) {
+        rots[idx] = k;
+        search(idx + 1);
+      }
+    }
+    search(0);
+    return best;
+  }
+
+  function downscaleImage(image, longSide) {
+    var scale = longSide / Math.max(image.width, image.height);
+    if (scale > 1) scale = 1;
+    var w = Math.max(1, Math.round(image.width * scale));
+    var h = Math.max(1, Math.round(image.height * scale));
+    var out = new Uint8ClampedArray(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      var y0 = Math.floor(y * image.height / h);
+      var y1 = Math.max(y0 + 1, Math.floor((y + 1) * image.height / h));
+      if (y1 > image.height) y1 = image.height;
+      for (var x = 0; x < w; x++) {
+        var x0 = Math.floor(x * image.width / w);
+        var x1 = Math.max(x0 + 1, Math.floor((x + 1) * image.width / w));
+        if (x1 > image.width) x1 = image.width;
+        var rs = 0, gs = 0, bs = 0, n = 0;
+        for (var yy = y0; yy < y1; yy++) {
+          for (var xx = x0; xx < x1; xx++) {
+            var p = (yy * image.width + xx) * 4;
+            rs += image.data[p]; gs += image.data[p + 1]; bs += image.data[p + 2];
+            n++;
+          }
+        }
+        var o = (y * w + x) * 4;
+        out[o] = rs / n; out[o + 1] = gs / n; out[o + 2] = bs / n; out[o + 3] = 255;
+      }
+    }
+    return { width: w, height: h, data: out, scale: scale };
+  }
+
+  function medianByte(values) {
+    values.sort(function (a, b) { return a - b; });
+    return values[Math.floor(values.length / 2)] || 0;
+  }
+
+  function orderQuad(pts) {
+    var cx = 0, cy = 0, i;
+    for (i = 0; i < 4; i++) { cx += pts[i].x; cy += pts[i].y; }
+    cx /= 4; cy /= 4;
+    var ordered = pts.slice().sort(function (a, b) {
+      return Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx);
+    });
+    var start = 0, best = Infinity;
+    for (i = 0; i < 4; i++) {
+      var s = ordered[i].x + ordered[i].y;
+      if (s < best) { best = s; start = i; }
+    }
+    ordered = ordered.slice(start).concat(ordered.slice(0, start));
+    var area = 0;
+    for (i = 0; i < 4; i++) {
+      var a = ordered[i], b = ordered[(i + 1) % 4];
+      area += a.x * b.y - b.x * a.y;
+    }
+    if (area < 0) ordered = [ordered[0], ordered[3], ordered[2], ordered[1]];
+    return ordered;
+  }
+
+  function hullQuad(image) {
+    var W = image.width, H = image.height, data = image.data;
+    var rs = [], gs = [], bs = [];
+    var x, y, o;
+    for (x = 0; x < W; x += 2) {
+      for (y = 0; y < 3; y++) {
+        o = (y * W + x) * 4; rs.push(data[o]); gs.push(data[o + 1]); bs.push(data[o + 2]);
+        o = ((H - 1 - y) * W + x) * 4; rs.push(data[o]); gs.push(data[o + 1]); bs.push(data[o + 2]);
+      }
+    }
+    for (y = 0; y < H; y += 2) {
+      for (x = 0; x < 3; x++) {
+        o = (y * W + x) * 4; rs.push(data[o]); gs.push(data[o + 1]); bs.push(data[o + 2]);
+        o = (y * W + (W - 1 - x)) * 4; rs.push(data[o]); gs.push(data[o + 1]); bs.push(data[o + 2]);
+      }
+    }
+    var bg = [medianByte(rs), medianByte(gs), medianByte(bs)];
+    var mask = new Uint8Array(W * H);
+    for (y = 0; y < H; y++) {
+      for (x = 0; x < W; x++) {
+        o = (y * W + x) * 4;
+        var dr = data[o] - bg[0], dg = data[o + 1] - bg[1], db = data[o + 2] - bg[2];
+        mask[y * W + x] = Math.sqrt(dr * dr + dg * dg + db * db) > 34 ? 1 : 0;
+      }
+    }
+    var rad = Math.max(2, Math.round(Math.min(W, H) * 0.016));
+    var grown = new Uint8Array(W * H);
+    for (y = 0; y < H; y++) {
+      for (x = 0; x < W; x++) {
+        if (!mask[y * W + x]) continue;
+        for (var dy = -rad; dy <= rad; dy++) {
+          var ny = y + dy;
+          if (ny < 0 || ny >= H) continue;
+          for (var dx = -rad; dx <= rad; dx++) {
+            var nx = x + dx;
+            if (nx < 0 || nx >= W) continue;
+            grown[ny * W + nx] = 1;
+          }
+        }
+      }
+    }
+    var seen = new Uint8Array(W * H);
+    var best = null;
+    var qx = new Int32Array(W * H), qy = new Int32Array(W * H);
+    for (y = 0; y < H; y++) {
+      for (x = 0; x < W; x++) {
+        var start = y * W + x;
+        if (!grown[start] || seen[start]) continue;
+        var qh = 0, qt = 0;
+        qx[qt] = x; qy[qt] = y; qt++; seen[start] = 1;
+        var count = 0;
+        var pts = [];
+        while (qh < qt) {
+          var cx = qx[qh], cy = qy[qh];
+          qh++; count++;
+          if (((cx + cy) & 1) === 0) pts.push([cx, cy]);
+          var nbs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+          for (var n = 0; n < 4; n++) {
+            var mx = cx + nbs[n][0], my = cy + nbs[n][1];
+            if (mx < 0 || my < 0 || mx >= W || my >= H) continue;
+            var mi = my * W + mx;
+            if (!grown[mi] || seen[mi]) continue;
+            seen[mi] = 1;
+            qx[qt] = mx; qy[qt] = my; qt++;
+          }
+        }
+        if (!best || count > best.count) best = { count: count, pts: pts };
+      }
+    }
+    if (!best || best.count < W * H * 0.035 || best.pts.length < 12) return null;
+    var hullPts = best.pts.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    function cross(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+    var lower = [];
+    for (var li = 0; li < hullPts.length; li++) {
+      var lp = hullPts[li];
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], lp) <= 0) lower.pop();
+      lower.push(lp);
+    }
+    var upper = [];
+    for (var ui = hullPts.length - 1; ui >= 0; ui--) {
+      var up = hullPts[ui];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], up) <= 0) upper.pop();
+      upper.push(up);
+    }
+    var hull = lower.slice(0, -1).concat(upper.slice(0, -1));
+    if (hull.length < 4) return null;
+    var bestRect = null;
+    for (var hi = 0; hi < hull.length; hi++) {
+      var a = hull[hi], b = hull[(hi + 1) % hull.length];
+      var edx = b[0] - a[0], edy = b[1] - a[1];
+      var len = Math.sqrt(edx * edx + edy * edy) || 1;
+      edx /= len; edy /= len;
+      var nx = -edy, ny = edx;
+      var minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+      for (var hp = 0; hp < hull.length; hp++) {
+        var u = hull[hp][0] * edx + hull[hp][1] * edy;
+        var v = hull[hp][0] * nx + hull[hp][1] * ny;
+        if (u < minU) minU = u;
+        if (u > maxU) maxU = u;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+      var rectArea = (maxU - minU) * (maxV - minV);
+      if (!bestRect || rectArea < bestRect.area) {
+        bestRect = { area: rectArea, dx: edx, dy: edy, nx: nx, ny: ny, minU: minU, maxU: maxU, minV: minV, maxV: maxV };
+      }
+    }
+    function corner(u, v) {
+      return { x: u * bestRect.dx + v * bestRect.nx, y: u * bestRect.dy + v * bestRect.ny };
+    }
+    var raw = [
+      corner(bestRect.minU, bestRect.minV),
+      corner(bestRect.maxU, bestRect.minV),
+      corner(bestRect.maxU, bestRect.maxV),
+      corner(bestRect.minU, bestRect.maxV)
+    ];
+    var ordered = orderQuad(raw);
+    var qx0 = (ordered[0].x + ordered[1].x + ordered[2].x + ordered[3].x) / 4;
+    var qy0 = (ordered[0].y + ordered[1].y + ordered[2].y + ordered[3].y) / 4;
+    return ordered.map(function (pt) {
+      var vx = pt.x - qx0, vy = pt.y - qy0;
+      var vl = Math.sqrt(vx * vx + vy * vy) || 1;
+      return { x: pt.x - vx / vl * rad * 0.65, y: pt.y - vy / vl * rad * 0.65 };
+    });
+  }
+
+  function solveLinear8(A, b) {
+    var n = b.length;
+    var M = A.map(function (row, i) { return row.concat([b[i]]); });
+    for (var col = 0; col < n; col++) {
+      var piv = col;
+      for (var r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+      var tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+      var div = M[col][col] || 1e-9;
+      for (var c = col; c <= n; c++) M[col][c] /= div;
+      for (var r2 = 0; r2 < n; r2++) {
+        if (r2 === col) continue;
+        var f = M[r2][col];
+        for (var c2 = col; c2 <= n; c2++) M[r2][c2] -= f * M[col][c2];
+      }
+    }
+    return M.map(function (row) { return row[n]; });
+  }
+
+  function homography(from, to) {
+    var A = [], b = [];
+    for (var i = 0; i < 4; i++) {
+      var x = from[i].x, y = from[i].y, u = to[i].x, v = to[i].y;
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    var h = solveLinear8(A, b);
+    h.push(1);
+    return h;
+  }
+
+  function warpFace(image, corners, size) {
+    size = size || 180;
+    var out = new Uint8ClampedArray(size * size * 4);
+    var H = homography(
+      [{ x: 0, y: 0 }, { x: size - 1, y: 0 }, { x: size - 1, y: size - 1 }, { x: 0, y: size - 1 }],
+      corners
+    );
+    var w = image.width, h = image.height, data = image.data;
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        var ww = H[6] * x + H[7] * y + H[8];
+        var u = (H[0] * x + H[1] * y + H[2]) / ww;
+        var v = (H[3] * x + H[4] * y + H[5]) / ww;
+        var o = (y * size + x) * 4;
+        if (u < 0 || v < 0 || u >= w - 1 || v >= h - 1) {
+          out[o] = 30; out[o + 1] = 30; out[o + 2] = 30; out[o + 3] = 255;
+          continue;
+        }
+        var x0 = Math.floor(u), y0 = Math.floor(v);
+        var dx = u - x0, dy = v - y0;
+        for (var c = 0; c < 3; c++) {
+          var p00 = data[(y0 * w + x0) * 4 + c];
+          var p10 = data[(y0 * w + x0 + 1) * 4 + c];
+          var p01 = data[((y0 + 1) * w + x0) * 4 + c];
+          var p11 = data[((y0 + 1) * w + x0 + 1) * 4 + c];
+          out[o + c] = p00 * (1 - dx) * (1 - dy) + p10 * dx * (1 - dy) + p01 * (1 - dx) * dy + p11 * dx * dy;
+        }
+        out[o + 3] = 255;
+      }
+    }
+    return { width: size, height: size, data: out };
+  }
+
+  function gridContrast(face) {
+    var s = face.width, data = face.data;
+    function lumAt(x, y) {
+      var o = (y * s + x) * 4;
+      return 0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2];
+    }
+    var cell = s / 3;
+    var seam = 0, sn = 0, inner = 0, inn = 0;
+    for (var i = 1; i < 3; i++) {
+      var line = Math.round(i * cell);
+      for (var t = Math.round(s * 0.12); t < s * 0.88; t++) {
+        seam += lumAt(line, t) + lumAt(t, line);
+        sn += 2;
+      }
+    }
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 3; c++) {
+        var x0 = Math.round(c * cell + cell * 0.32);
+        var x1 = Math.round((c + 1) * cell - cell * 0.32);
+        var y0 = Math.round(r * cell + cell * 0.32);
+        var y1 = Math.round((r + 1) * cell - cell * 0.32);
+        for (var y = y0; y < y1; y += 2) {
+          for (var x = x0; x < x1; x += 2) {
+            inner += lumAt(x, y);
+            inn++;
+          }
+        }
+      }
+    }
+    return (inner / Math.max(inn, 1)) - (seam / Math.max(sn, 1));
+  }
+
+  function quadArea(corners) {
+    var area = 0;
+    for (var i = 0; i < 4; i++) {
+      var a = corners[i], b = corners[(i + 1) % 4];
+      area += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(area) / 2;
+  }
+
+  function detectSolidQuad(image) {
+    if (!image || !image.width || !image.height || !image.data) return { ok: false, corners: null, score: 0 };
+    var small = downscaleImage(image, 360);
+    var candidates = [];
+    var hull = hullQuad(small);
+    if (hull) candidates.push(hull);
+    var inset = Math.min(small.width, small.height) * 0.08;
+    candidates.push([
+      { x: inset, y: inset },
+      { x: small.width - 1 - inset, y: inset },
+      { x: small.width - 1 - inset, y: small.height - 1 - inset },
+      { x: inset, y: small.height - 1 - inset }
+    ]);
+    var best = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var corners = orderQuad(candidates[i]);
+      var frac = quadArea(corners) / (small.width * small.height);
+      if (frac < 0.06 || frac > 0.98) continue;
+      var warped = warpFace(small, corners, 150);
+      var contrast = gridContrast(warped);
+      var score = contrast + frac * 8;
+      if (!best || score > best.score) best = { corners: corners, score: score, contrast: contrast, areaFrac: frac };
+    }
+    if (!best) return { ok: false, corners: null, score: 0 };
+    var full = best.corners.map(function (p) {
+      return {
+        x: clamp(p.x / small.scale, 0, image.width - 1),
+        y: clamp(p.y / small.scale, 0, image.height - 1)
+      };
+    });
+    var ok = best.contrast > 16 && best.areaFrac > 0.08 && best.areaFrac < 0.96;
+    return { ok: ok, corners: full, score: best.score, contrast: best.contrast, areaFrac: best.areaFrac };
+  }
+
+  function defaultQuad(width, height) {
+    var side = Math.min(width, height) * 0.72;
+    var x = (width - side) / 2, y = (height - side) / 2;
+    return [
+      { x: x, y: y },
+      { x: x + side, y: y },
+      { x: x + side, y: y + side },
+      { x: x, y: y + side }
+    ];
+  }
+
+  function readSolidPhoto(image) {
+    var det = detectSolidQuad(image);
+    var corners = det.ok && det.corners ? det.corners : defaultQuad(image.width, image.height);
+    var warped = warpFace(image, corners, 180);
+    var lit = normalizeFaceLighting(warped);
+    return {
+      ok: det.ok,
+      corners: corners,
+      warped: warped,
+      samples: sampleFace(lit.data, 180),
+      score: det.score
+    };
   }
 
   function centersTooClose(centers) {
@@ -365,6 +849,13 @@
     rgbToLab: rgbToLab,
     colorDistance: colorDistance,
     sampleFace: sampleFace,
+    rotateSamples: rotateSamples,
+    normalizeFaceLighting: normalizeFaceLighting,
+    balanceSolidSamples: balanceSolidSamples,
+    orientSolidScan: orientSolidScan,
+    detectSolidQuad: detectSolidQuad,
+    warpFace: warpFace,
+    readSolidPhoto: readSolidPhoto,
     classifyScan: classifyScan,
     colorName: colorName,
     cssColor: cssColor,

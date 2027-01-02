@@ -1,0 +1,1510 @@
+{
+  "centers": {
+    "s2face1": "D",
+    "s2face2": "E",
+    "s2face3": "A",
+    "s2face4": "B",
+    "s2face5": "C",
+    "s2face6": "F"
+  },
+  "center_scores": {
+    "s2face1": {
+      "A": 0.3851,
+      "B": 0.3781,
+      "C": 0.4159,
+      "D": 0.8306,
+      "E": 0.4713,
+      "F": 0.4022
+    },
+    "s2face2": {
+      "A": 0.4647,
+      "B": 0.3958,
+      "C": 0.4662,
+      "D": 0.2297,
+      "E": 0.7246,
+      "F": 0.4189
+    },
+    "s2face3": {
+      "A": 0.6517,
+      "B": 0.353,
+      "C": 0.306,
+      "D": 0.1715,
+      "E": 0.2506,
+      "F": 0.2925
+    },
+    "s2face4": {
+      "A": 0.4217,
+      "B": 0.6595,
+      "C": 0.2843,
+      "D": 0.1475,
+      "E": 0.3081,
+      "F": 0.252
+    },
+    "s2face5": {
+      "A": 0.4943,
+      "B": 0.3677,
+      "C": 0.585,
+      "D": 0.2997,
+      "E": 0.4002,
+      "F": 0.6078
+    },
+    "s2face6": {
+      "A": 0.4572,
+      "B": 0.2983,
+      "C": 0.6712,
+      "D": 0.2531,
+      "E": 0.4323,
+      "F": 0.734
+    }
+  },
+  "cells": [
+    {
+      "photo": "s2face1",
+      "cell": "左上",
+      "index": 0,
+      "label": "D-右下",
+      "tile": 17,
+      "rotation_cw": 180,
+      "piece_score": 2.0773,
+      "second_score": 1.2736,
+      "gap": 0.8037,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "上",
+      "index": 1,
+      "label": "B-右",
+      "tile": 41,
+      "rotation_cw": 270,
+      "piece_score": 1.3853,
+      "second_score": 1.0095,
+      "gap": 0.3757,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "右上",
+      "index": 2,
+      "label": "B-右上",
+      "tile": 38,
+      "rotation_cw": 0,
+      "piece_score": 2.0795,
+      "second_score": 1.2708,
+      "gap": 0.8087,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "左",
+      "index": 3,
+      "label": "E-下",
+      "tile": 52,
+      "rotation_cw": 90,
+      "piece_score": 1.533,
+      "second_score": 1.044,
+      "gap": 0.489,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "中",
+      "index": 4,
+      "label": "D-中",
+      "tile": 13,
+      "rotation_cw": 270,
+      "piece_score": 0.8306,
+      "second_score": 0.496,
+      "gap": 0.3347,
+      "kind": "center"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "右",
+      "index": 5,
+      "label": "A-左",
+      "tile": 30,
+      "rotation_cw": 180,
+      "piece_score": 1.4924,
+      "second_score": 0.8514,
+      "gap": 0.641,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "左下",
+      "index": 6,
+      "label": "A-左下",
+      "tile": 33,
+      "rotation_cw": 0,
+      "piece_score": 1.9498,
+      "second_score": 1.1902,
+      "gap": 0.7596,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "下",
+      "index": 7,
+      "label": "C-下",
+      "tile": 25,
+      "rotation_cw": 0,
+      "piece_score": 1.5886,
+      "second_score": 0.8738,
+      "gap": 0.7148,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face1",
+      "cell": "右下",
+      "index": 8,
+      "label": "C-右上",
+      "tile": 20,
+      "rotation_cw": 90,
+      "piece_score": 1.9714,
+      "second_score": 1.2374,
+      "gap": 0.734,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "左上",
+      "index": 0,
+      "label": "A-左上",
+      "tile": 27,
+      "rotation_cw": 0,
+      "piece_score": 2.2774,
+      "second_score": 1.4248,
+      "gap": 0.8525,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "上",
+      "index": 1,
+      "label": "B-上",
+      "tile": 37,
+      "rotation_cw": 0,
+      "piece_score": 1.548,
+      "second_score": 0.8427,
+      "gap": 0.7053,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "右上",
+      "index": 2,
+      "label": "E-左下",
+      "tile": 51,
+      "rotation_cw": 180,
+      "piece_score": 2.0773,
+      "second_score": 1.2736,
+      "gap": 0.8037,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "左",
+      "index": 3,
+      "label": "C-上",
+      "tile": 19,
+      "rotation_cw": 270,
+      "piece_score": 1.5646,
+      "second_score": 1.0104,
+      "gap": 0.5542,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "中",
+      "index": 4,
+      "label": "E-中",
+      "tile": 49,
+      "rotation_cw": 90,
+      "piece_score": 0.7246,
+      "second_score": 0.2506,
+      "gap": 0.474,
+      "kind": "center"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "右",
+      "index": 5,
+      "label": "A-下",
+      "tile": 34,
+      "rotation_cw": 270,
+      "piece_score": 1.533,
+      "second_score": 1.044,
+      "gap": 0.489,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "左下",
+      "index": 6,
+      "label": "E-右上",
+      "tile": 47,
+      "rotation_cw": 180,
+      "piece_score": 1.9906,
+      "second_score": 1.5627,
+      "gap": 0.428,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "下",
+      "index": 7,
+      "label": "F-上",
+      "tile": 1,
+      "rotation_cw": 180,
+      "piece_score": 1.2519,
+      "second_score": 0.9333,
+      "gap": 0.3186,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face2",
+      "cell": "右下",
+      "index": 8,
+      "label": "B-左下",
+      "tile": 42,
+      "rotation_cw": 270,
+      "piece_score": 1.9498,
+      "second_score": 1.1902,
+      "gap": 0.7596,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "左上",
+      "index": 0,
+      "label": "D-左下",
+      "tile": 15,
+      "rotation_cw": 90,
+      "piece_score": 2.1777,
+      "second_score": 1.2258,
+      "gap": 0.9519,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "上",
+      "index": 1,
+      "label": "D-右",
+      "tile": 14,
+      "rotation_cw": 270,
+      "piece_score": 1.4591,
+      "second_score": 0.8815,
+      "gap": 0.5776,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "右上",
+      "index": 2,
+      "label": "F-左下",
+      "tile": 6,
+      "rotation_cw": 180,
+      "piece_score": 2.0795,
+      "second_score": 1.2708,
+      "gap": 0.8087,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "左",
+      "index": 3,
+      "label": "C-右",
+      "tile": 23,
+      "rotation_cw": 180,
+      "piece_score": 1.3082,
+      "second_score": 0.9455,
+      "gap": 0.3627,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "中",
+      "index": 4,
+      "label": "A-中",
+      "tile": 31,
+      "rotation_cw": 0,
+      "piece_score": 0.6517,
+      "second_score": 0.5461,
+      "gap": 0.1056,
+      "kind": "center"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "右",
+      "index": 5,
+      "label": "C-左",
+      "tile": 21,
+      "rotation_cw": 180,
+      "piece_score": 1.3853,
+      "second_score": 1.0095,
+      "gap": 0.3757,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "左下",
+      "index": 6,
+      "label": "C-左下",
+      "tile": 24,
+      "rotation_cw": 0,
+      "piece_score": 2.2774,
+      "second_score": 1.4248,
+      "gap": 0.8525,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "下",
+      "index": 7,
+      "label": "F-左",
+      "tile": 3,
+      "rotation_cw": 270,
+      "piece_score": 1.548,
+      "second_score": 0.8427,
+      "gap": 0.7053,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face3",
+      "cell": "右下",
+      "index": 8,
+      "label": "A-右下",
+      "tile": 35,
+      "rotation_cw": 0,
+      "piece_score": 2.0773,
+      "second_score": 1.2736,
+      "gap": 0.8037,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "左上",
+      "index": 0,
+      "label": "A-右上",
+      "tile": 29,
+      "rotation_cw": 270,
+      "piece_score": 2.1777,
+      "second_score": 1.2258,
+      "gap": 0.9519,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "上",
+      "index": 1,
+      "label": "D-左",
+      "tile": 12,
+      "rotation_cw": 90,
+      "piece_score": 1.3082,
+      "second_score": 0.9455,
+      "gap": 0.3627,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "右上",
+      "index": 2,
+      "label": "B-右下",
+      "tile": 44,
+      "rotation_cw": 270,
+      "piece_score": 2.2774,
+      "second_score": 1.4248,
+      "gap": 0.8525,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "左",
+      "index": 3,
+      "label": "B-左",
+      "tile": 39,
+      "rotation_cw": 0,
+      "piece_score": 1.2339,
+      "second_score": 0.8673,
+      "gap": 0.3667,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "中",
+      "index": 4,
+      "label": "B-中",
+      "tile": 40,
+      "rotation_cw": 0,
+      "piece_score": 0.6595,
+      "second_score": 0.4692,
+      "gap": 0.1903,
+      "kind": "center"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "右",
+      "index": 5,
+      "label": "F-下",
+      "tile": 7,
+      "rotation_cw": 270,
+      "piece_score": 1.5646,
+      "second_score": 1.0104,
+      "gap": 0.5542,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "左下",
+      "index": 6,
+      "label": "D-右上",
+      "tile": 11,
+      "rotation_cw": 180,
+      "piece_score": 2.1101,
+      "second_score": 1.3776,
+      "gap": 0.7324,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "下",
+      "index": 7,
+      "label": "D-上",
+      "tile": 10,
+      "rotation_cw": 180,
+      "piece_score": 1.4218,
+      "second_score": 0.8827,
+      "gap": 0.5392,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face4",
+      "cell": "右下",
+      "index": 8,
+      "label": "B-左上",
+      "tile": 36,
+      "rotation_cw": 180,
+      "piece_score": 1.9906,
+      "second_score": 1.5627,
+      "gap": 0.428,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "左上",
+      "index": 0,
+      "label": "E-左上",
+      "tile": 45,
+      "rotation_cw": 0,
+      "piece_score": 2.1101,
+      "second_score": 1.3776,
+      "gap": 0.7324,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "上",
+      "index": 1,
+      "label": "D-下",
+      "tile": 16,
+      "rotation_cw": 180,
+      "piece_score": 1.5071,
+      "second_score": 0.9807,
+      "gap": 0.5264,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "右上",
+      "index": 2,
+      "label": "F-右下",
+      "tile": 8,
+      "rotation_cw": 270,
+      "piece_score": 1.9714,
+      "second_score": 1.2374,
+      "gap": 0.734,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "左",
+      "index": 3,
+      "label": "E-右",
+      "tile": 50,
+      "rotation_cw": 180,
+      "piece_score": 1.2339,
+      "second_score": 0.8673,
+      "gap": 0.3667,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "中",
+      "index": 4,
+      "label": "C-中",
+      "tile": 22,
+      "rotation_cw": 180,
+      "piece_score": 0.585,
+      "second_score": 0.3337,
+      "gap": 0.2514,
+      "kind": "center"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "右",
+      "index": 5,
+      "label": "B-下",
+      "tile": 43,
+      "rotation_cw": 270,
+      "piece_score": 1.4924,
+      "second_score": 0.8514,
+      "gap": 0.641,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "左下",
+      "index": 6,
+      "label": "C-右下",
+      "tile": 26,
+      "rotation_cw": 90,
+      "piece_score": 2.1777,
+      "second_score": 1.2258,
+      "gap": 0.9519,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "下",
+      "index": 7,
+      "label": "E-左",
+      "tile": 48,
+      "rotation_cw": 270,
+      "piece_score": 1.4591,
+      "second_score": 0.8815,
+      "gap": 0.5776,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face5",
+      "cell": "右下",
+      "index": 8,
+      "label": "C-左上",
+      "tile": 18,
+      "rotation_cw": 180,
+      "piece_score": 2.0795,
+      "second_score": 1.2708,
+      "gap": 0.8087,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "左上",
+      "index": 0,
+      "label": "F-左上",
+      "tile": 0,
+      "rotation_cw": 0,
+      "piece_score": 1.9906,
+      "second_score": 1.5627,
+      "gap": 0.428,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "上",
+      "index": 1,
+      "label": "E-上",
+      "tile": 46,
+      "rotation_cw": 0,
+      "piece_score": 1.2519,
+      "second_score": 0.9333,
+      "gap": 0.3186,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "右上",
+      "index": 2,
+      "label": "E-右下",
+      "tile": 53,
+      "rotation_cw": 270,
+      "piece_score": 1.9498,
+      "second_score": 1.1902,
+      "gap": 0.7596,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "左",
+      "index": 3,
+      "label": "F-右",
+      "tile": 5,
+      "rotation_cw": 180,
+      "piece_score": 1.4218,
+      "second_score": 0.8827,
+      "gap": 0.5392,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "中",
+      "index": 4,
+      "label": "F-中",
+      "tile": 4,
+      "rotation_cw": 0,
+      "piece_score": 0.734,
+      "second_score": 0.2667,
+      "gap": 0.4673,
+      "kind": "center"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "右",
+      "index": 5,
+      "label": "A-上",
+      "tile": 28,
+      "rotation_cw": 90,
+      "piece_score": 1.5886,
+      "second_score": 0.8738,
+      "gap": 0.7148,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "左下",
+      "index": 6,
+      "label": "F-右上",
+      "tile": 2,
+      "rotation_cw": 180,
+      "piece_score": 2.1101,
+      "second_score": 1.3776,
+      "gap": 0.7324,
+      "kind": "corner"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "下",
+      "index": 7,
+      "label": "A-右",
+      "tile": 32,
+      "rotation_cw": 90,
+      "piece_score": 1.5071,
+      "second_score": 0.9807,
+      "gap": 0.5264,
+      "kind": "edge"
+    },
+    {
+      "photo": "s2face6",
+      "cell": "右下",
+      "index": 8,
+      "label": "D-左上",
+      "tile": 9,
+      "rotation_cw": 180,
+      "piece_score": 1.9714,
+      "second_score": 1.2374,
+      "gap": 0.734,
+      "kind": "corner"
+    }
+  ],
+  "yellow": [],
+  "orientation_q": [
+    2,
+    2,
+    0,
+    2,
+    0,
+    0
+  ],
+  "best_total": 33.9277,
+  "pieces": [
+    {
+      "kind": "corner",
+      "slot": [
+        -1,
+        -1,
+        -1
+      ],
+      "home": [
+        -1,
+        -1,
+        1
+      ],
+      "score": 2.2774,
+      "second": 1.4248,
+      "gap": 0.8525,
+      "stickers": [
+        {
+          "photo": "s2face3",
+          "cell": "左下",
+          "label": "C-左下",
+          "rotation_cw": 0
+        },
+        {
+          "photo": "s2face2",
+          "cell": "左上",
+          "label": "A-左上",
+          "rotation_cw": 0
+        },
+        {
+          "photo": "s2face4",
+          "cell": "右上",
+          "label": "B-右下",
+          "rotation_cw": 270
+        }
+      ]
+    },
+    {
+      "kind": "corner",
+      "slot": [
+        -1,
+        -1,
+        1
+      ],
+      "home": [
+        1,
+        -1,
+        1
+      ],
+      "score": 2.1777,
+      "second": 1.2258,
+      "gap": 0.9519,
+      "stickers": [
+        {
+          "photo": "s2face3",
+          "cell": "左上",
+          "label": "D-左下",
+          "rotation_cw": 90
+        },
+        {
+          "photo": "s2face5",
+          "cell": "左下",
+          "label": "C-右下",
+          "rotation_cw": 90
+        },
+        {
+          "photo": "s2face4",
+          "cell": "左上",
+          "label": "A-右上",
+          "rotation_cw": 270
+        }
+      ]
+    },
+    {
+      "kind": "corner",
+      "slot": [
+        -1,
+        1,
+        -1
+      ],
+      "home": [
+        -1,
+        1,
+        -1
+      ],
+      "score": 1.9906,
+      "second": 1.5627,
+      "gap": 0.428,
+      "stickers": [
+        {
+          "photo": "s2face6",
+          "cell": "左上",
+          "label": "F-左上",
+          "rotation_cw": 0
+        },
+        {
+          "photo": "s2face4",
+          "cell": "右下",
+          "label": "B-左上",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face2",
+          "cell": "左下",
+          "label": "E-右上",
+          "rotation_cw": 180
+        }
+      ]
+    },
+    {
+      "kind": "corner",
+      "slot": [
+        -1,
+        1,
+        1
+      ],
+      "home": [
+        1,
+        1,
+        -1
+      ],
+      "score": 2.1101,
+      "second": 1.3776,
+      "gap": 0.7324,
+      "stickers": [
+        {
+          "photo": "s2face6",
+          "cell": "左下",
+          "label": "F-右上",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face4",
+          "cell": "左下",
+          "label": "D-右上",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face5",
+          "cell": "左上",
+          "label": "E-左上",
+          "rotation_cw": 0
+        }
+      ]
+    },
+    {
+      "kind": "corner",
+      "slot": [
+        1,
+        -1,
+        -1
+      ],
+      "home": [
+        1,
+        -1,
+        -1
+      ],
+      "score": 2.0773,
+      "second": 1.2736,
+      "gap": 0.8037,
+      "stickers": [
+        {
+          "photo": "s2face1",
+          "cell": "左上",
+          "label": "D-右下",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face3",
+          "cell": "右下",
+          "label": "A-右下",
+          "rotation_cw": 0
+        },
+        {
+          "photo": "s2face2",
+          "cell": "右上",
+          "label": "E-左下",
+          "rotation_cw": 180
+        }
+      ]
+    },
+    {
+      "kind": "corner",
+      "slot": [
+        1,
+        -1,
+        1
+      ],
+      "home": [
+        -1,
+        1,
+        1
+      ],
+      "score": 2.0795,
+      "second": 1.2708,
+      "gap": 0.8087,
+      "stickers": [
+        {
+          "photo": "s2face3",
+          "cell": "右上",
+          "label": "F-左下",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face5",
+          "cell": "右下",
+          "label": "C-左上",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face1",
+          "cell": "右上",
+          "label": "B-右上",
+          "rotation_cw": 0
+        }
+      ]
+    },
+    {
+      "kind": "corner",
+      "slot": [
+        1,
+        1,
+        -1
+      ],
+      "home": [
+        -1,
+        -1,
+        -1
+      ],
+      "score": 1.9498,
+      "second": 1.1902,
+      "gap": 0.7596,
+      "stickers": [
+        {
+          "photo": "s2face1",
+          "cell": "左下",
+          "label": "A-左下",
+          "rotation_cw": 0
+        },
+        {
+          "photo": "s2face2",
+          "cell": "右下",
+          "label": "B-左下",
+          "rotation_cw": 270
+        },
+        {
+          "photo": "s2face6",
+          "cell": "右上",
+          "label": "E-右下",
+          "rotation_cw": 270
+        }
+      ]
+    },
+    {
+      "kind": "corner",
+      "slot": [
+        1,
+        1,
+        1
+      ],
+      "home": [
+        1,
+        1,
+        1
+      ],
+      "score": 1.9714,
+      "second": 1.2374,
+      "gap": 0.734,
+      "stickers": [
+        {
+          "photo": "s2face5",
+          "cell": "右上",
+          "label": "F-右下",
+          "rotation_cw": 270
+        },
+        {
+          "photo": "s2face6",
+          "cell": "右下",
+          "label": "D-左上",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face1",
+          "cell": "右下",
+          "label": "C-右上",
+          "rotation_cw": 90
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        -1,
+        -1,
+        0
+      ],
+      "home": [
+        1,
+        0,
+        1
+      ],
+      "score": 1.3082,
+      "second": 0.9455,
+      "gap": 0.3627,
+      "stickers": [
+        {
+          "photo": "s2face4",
+          "cell": "上",
+          "label": "D-左",
+          "rotation_cw": 90
+        },
+        {
+          "photo": "s2face3",
+          "cell": "左",
+          "label": "C-右",
+          "rotation_cw": 180
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        -1,
+        0,
+        -1
+      ],
+      "home": [
+        0,
+        1,
+        1
+      ],
+      "score": 1.5646,
+      "second": 1.0104,
+      "gap": 0.5542,
+      "stickers": [
+        {
+          "photo": "s2face4",
+          "cell": "右",
+          "label": "F-下",
+          "rotation_cw": 270
+        },
+        {
+          "photo": "s2face2",
+          "cell": "左",
+          "label": "C-上",
+          "rotation_cw": 270
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        -1,
+        0,
+        1
+      ],
+      "home": [
+        -1,
+        0,
+        -1
+      ],
+      "score": 1.2339,
+      "second": 0.8673,
+      "gap": 0.3667,
+      "stickers": [
+        {
+          "photo": "s2face4",
+          "cell": "左",
+          "label": "B-左",
+          "rotation_cw": 0
+        },
+        {
+          "photo": "s2face5",
+          "cell": "左",
+          "label": "E-右",
+          "rotation_cw": 180
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        -1,
+        1,
+        0
+      ],
+      "home": [
+        1,
+        1,
+        0
+      ],
+      "score": 1.4218,
+      "second": 0.8827,
+      "gap": 0.5392,
+      "stickers": [
+        {
+          "photo": "s2face6",
+          "cell": "左",
+          "label": "F-右",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face4",
+          "cell": "下",
+          "label": "D-上",
+          "rotation_cw": 180
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        0,
+        -1,
+        -1
+      ],
+      "home": [
+        -1,
+        1,
+        0
+      ],
+      "score": 1.548,
+      "second": 0.8427,
+      "gap": 0.7053,
+      "stickers": [
+        {
+          "photo": "s2face3",
+          "cell": "下",
+          "label": "F-左",
+          "rotation_cw": 270
+        },
+        {
+          "photo": "s2face2",
+          "cell": "上",
+          "label": "B-上",
+          "rotation_cw": 0
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        0,
+        -1,
+        1
+      ],
+      "home": [
+        1,
+        0,
+        -1
+      ],
+      "score": 1.4591,
+      "second": 0.8815,
+      "gap": 0.5776,
+      "stickers": [
+        {
+          "photo": "s2face3",
+          "cell": "上",
+          "label": "D-右",
+          "rotation_cw": 270
+        },
+        {
+          "photo": "s2face5",
+          "cell": "下",
+          "label": "E-左",
+          "rotation_cw": 270
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        0,
+        1,
+        -1
+      ],
+      "home": [
+        0,
+        1,
+        -1
+      ],
+      "score": 1.2519,
+      "second": 0.9333,
+      "gap": 0.3186,
+      "stickers": [
+        {
+          "photo": "s2face2",
+          "cell": "下",
+          "label": "F-上",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face6",
+          "cell": "上",
+          "label": "E-上",
+          "rotation_cw": 0
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        0,
+        1,
+        1
+      ],
+      "home": [
+        1,
+        -1,
+        0
+      ],
+      "score": 1.5071,
+      "second": 0.9807,
+      "gap": 0.5264,
+      "stickers": [
+        {
+          "photo": "s2face5",
+          "cell": "上",
+          "label": "D-下",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face6",
+          "cell": "下",
+          "label": "A-右",
+          "rotation_cw": 90
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        1,
+        -1,
+        0
+      ],
+      "home": [
+        -1,
+        0,
+        1
+      ],
+      "score": 1.3853,
+      "second": 1.0095,
+      "gap": 0.3757,
+      "stickers": [
+        {
+          "photo": "s2face3",
+          "cell": "右",
+          "label": "C-左",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face1",
+          "cell": "上",
+          "label": "B-右",
+          "rotation_cw": 270
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        1,
+        0,
+        -1
+      ],
+      "home": [
+        0,
+        -1,
+        -1
+      ],
+      "score": 1.533,
+      "second": 1.044,
+      "gap": 0.489,
+      "stickers": [
+        {
+          "photo": "s2face2",
+          "cell": "右",
+          "label": "A-下",
+          "rotation_cw": 270
+        },
+        {
+          "photo": "s2face1",
+          "cell": "左",
+          "label": "E-下",
+          "rotation_cw": 90
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        1,
+        0,
+        1
+      ],
+      "home": [
+        -1,
+        -1,
+        0
+      ],
+      "score": 1.4924,
+      "second": 0.8514,
+      "gap": 0.641,
+      "stickers": [
+        {
+          "photo": "s2face1",
+          "cell": "右",
+          "label": "A-左",
+          "rotation_cw": 180
+        },
+        {
+          "photo": "s2face5",
+          "cell": "右",
+          "label": "B-下",
+          "rotation_cw": 270
+        }
+      ]
+    },
+    {
+      "kind": "edge",
+      "slot": [
+        1,
+        1,
+        0
+      ],
+      "home": [
+        0,
+        -1,
+        1
+      ],
+      "score": 1.5886,
+      "second": 0.8738,
+      "gap": 0.7148,
+      "stickers": [
+        {
+          "photo": "s2face1",
+          "cell": "下",
+          "label": "C-下",
+          "rotation_cw": 0
+        },
+        {
+          "photo": "s2face6",
+          "cell": "右",
+          "label": "A-上",
+          "rotation_cw": 90
+        }
+      ]
+    }
+  ],
+  "solution": {
+    "ok": true,
+    "error": null,
+    "solution": "R2 D2 L2 B' R' D' F U2 F L2 D L2 U' B2 U' R2 L2 B2 R2 U2 F2 U2 D R D' R D R D' R D R D' R D R D' R D R D' R D F D' F D F D' F D F D' F D F D' F D F D' F U L U' L U L U' L U L U' L U L U' L U L U' L U B U' B U B U' B U B U' B U B U' B U B U' B L D L' D L D L' D L D L' D L D L' D L D L' D",
+    "moves": [
+      "R2",
+      "D2",
+      "L2",
+      "B'",
+      "R'",
+      "D'",
+      "F",
+      "U2",
+      "F",
+      "L2",
+      "D",
+      "L2",
+      "U'",
+      "B2",
+      "U'",
+      "R2",
+      "L2",
+      "B2",
+      "R2",
+      "U2",
+      "F2",
+      "U2",
+      "D",
+      "R",
+      "D'",
+      "R",
+      "D",
+      "R",
+      "D'",
+      "R",
+      "D",
+      "R",
+      "D'",
+      "R",
+      "D",
+      "R",
+      "D'",
+      "R",
+      "D",
+      "R",
+      "D'",
+      "R",
+      "D",
+      "F",
+      "D'",
+      "F",
+      "D",
+      "F",
+      "D'",
+      "F",
+      "D",
+      "F",
+      "D'",
+      "F",
+      "D",
+      "F",
+      "D'",
+      "F",
+      "D",
+      "F",
+      "D'",
+      "F",
+      "U",
+      "L",
+      "U'",
+      "L",
+      "U",
+      "L",
+      "U'",
+      "L",
+      "U",
+      "L",
+      "U'",
+      "L",
+      "U",
+      "L",
+      "U'",
+      "L",
+      "U",
+      "L",
+      "U'",
+      "L",
+      "U",
+      "B",
+      "U'",
+      "B",
+      "U",
+      "B",
+      "U'",
+      "B",
+      "U",
+      "B",
+      "U'",
+      "B",
+      "U",
+      "B",
+      "U'",
+      "B",
+      "U",
+      "B",
+      "U'",
+      "B",
+      "L",
+      "D",
+      "L'",
+      "D",
+      "L",
+      "D",
+      "L'",
+      "D",
+      "L",
+      "D",
+      "L'",
+      "D",
+      "L",
+      "D",
+      "L'",
+      "D",
+      "L",
+      "D",
+      "L'",
+      "D"
+    ],
+    "moveCount": 122,
+    "pictureSolved": true,
+    "colors": "UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB",
+    "centerOri": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  }
+}

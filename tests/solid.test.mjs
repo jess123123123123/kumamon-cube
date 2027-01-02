@@ -189,5 +189,152 @@ for (const light of LIGHTS) {
 }
 check("red-orange and white-yellow stay distinct", hardOk === LIGHTS.length, hardOk + "/" + LIGHTS.length);
 
+function rotateFaceColors(face, k) {
+  let cur = face.slice();
+  for (let t = 0; t < k; t++) {
+    const next = new Array(9);
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) next[r * 3 + c] = cur[(2 - c) * 3 + r];
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+let orientOk = 0;
+const orientRots = [1, 2, 3, 1, 2, 3];
+for (const scheme of SCHEMES) {
+  const packed = scrambleFaces(scheme);
+  for (const light of LIGHTS) {
+    const rotated = packed.faces.map((face, i) => rotateFaceColors(face, orientRots[i]));
+    const samples = rotated.map((face) => Solid.sampleFace(paintFace(face, light), 180));
+    const oriented = Solid.orientSolidScan(samples);
+    const solved = oriented.ok ? Solid.solveSolid(oriented.colors, Cube) : { ok: false };
+    if (oriented.ok && solved.ok) {
+      const replay = Solid.applyColorAlg(oriented.colors, solved.solution);
+      if (replay === Solid.solvedColors()) orientOk++;
+      else console.log("  orient replay miss", scheme.name, light.name);
+    } else {
+      console.log("  orient miss", scheme.name, light.name, oriented.error || solved.error);
+    }
+  }
+}
+check("rotated solid faces infer orientation and solve", orientOk === SCHEMES.length * LIGHTS.length, orientOk + "/" + (SCHEMES.length * LIGHTS.length));
+
+function clampByte2(v) { return Math.max(0, Math.min(255, Math.round(v))); }
+
+function makeSolidPhoto(faceColors, opt) {
+  const W = opt.W || 640;
+  const H = opt.H || 800;
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 4;
+      const n = ((x * 3 + y * 5) % 17) - 8;
+      data[o] = clampByte2(opt.bg[0] + n);
+      data[o + 1] = clampByte2(opt.bg[1] + n);
+      data[o + 2] = clampByte2(opt.bg[2] + n);
+      data[o + 3] = 255;
+    }
+  }
+  const size = opt.size || 360;
+  const cx = opt.cx ?? W / 2;
+  const cy = opt.cy ?? H / 2;
+  const ang = ((opt.rotDeg || 0) * Math.PI) / 180;
+  const ca = Math.cos(ang);
+  const sa = Math.sin(ang);
+  const half = size / 2;
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => ({
+    x: cx + sx * half * ca - sy * half * sa,
+    y: cy + sx * half * sa + sy * half * ca
+  }));
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const lx = dx * ca + dy * sa;
+      const ly = -dx * sa + dy * ca;
+      const persp = 1 + (opt.persp || 0) * (ly / half);
+      const u = lx / persp;
+      const v = ly;
+      if (u < -half || u >= half || v < -half || v >= half) continue;
+      const fx = ((u + half) / size) * 3;
+      const fy = ((v + half) / size) * 3;
+      const c = Math.min(2, Math.floor(fx));
+      const r = Math.min(2, Math.floor(fy));
+      const lx2 = fx - c;
+      const ly2 = fy - r;
+      const edge = lx2 < 0.06 || ly2 < 0.06 || lx2 > 0.94 || ly2 > 0.94 || u < -half + 5 || v < -half + 5 || u > half - 6 || v > half - 6;
+      const rgb = edge ? [22, 22, 22] : faceColors[r * 3 + c];
+      const shade = (opt.gain || 1) * (1 + (opt.shade || 0) * (x / W - 0.5));
+      const o = (y * W + x) * 4;
+      data[o] = clampByte2(rgb[0] * shade * (opt.wb ? opt.wb[0] : 1) + (opt.lift || 0));
+      data[o + 1] = clampByte2(rgb[1] * shade * (opt.wb ? opt.wb[1] : 1) + (opt.lift || 0));
+      data[o + 2] = clampByte2(rgb[2] * shade * (opt.wb ? opt.wb[2] : 1) + (opt.lift || 0));
+      data[o + 3] = 255;
+    }
+  }
+  return { width: W, height: H, data, corners };
+}
+
+function cornerError(got, expect) {
+  let sum = 0;
+  for (let i = 0; i < 4; i++) sum += Math.hypot(got[i].x - expect[i].x, got[i].y - expect[i].y);
+  return sum / 4;
+}
+
+const photoScheme = SCHEMES[0];
+const photoPack = scrambleFaces(photoScheme);
+const photoRots = [12, -8, 18, 6, -14, 9];
+const photoSamples = [];
+let photoDetect = 0;
+let photoCorner = 0;
+for (let f = 0; f < 6; f++) {
+  const photo = makeSolidPhoto(photoPack.faces[f], {
+    bg: [78, 118, 86],
+    rotDeg: photoRots[f],
+    persp: 0.05,
+    shade: 0.34,
+    gain: 0.92,
+    wb: [1.08, 1.0, 0.9],
+    size: 350,
+    cx: 318,
+    cy: 408
+  });
+  const det = Solid.detectSolidQuad(photo);
+  if (det.ok) photoDetect++;
+  if (det.ok && cornerError(det.corners, photo.corners) < 28) photoCorner++;
+  else console.log("  photo corner miss", f, det.ok, det.corners ? cornerError(det.corners, photo.corners).toFixed(1) : "none", det.contrast);
+  const read = Solid.readSolidPhoto(photo);
+  photoSamples.push(read.samples);
+}
+check("auto corner detection on synthetic solid photos", photoDetect === 6 && photoCorner === 6, photoDetect + " detected, " + photoCorner + " corners");
+
+const turnedPhoto = makeSolidPhoto(rotateFaceColors(photoPack.faces[0], 1), {
+  bg: [78, 118, 86],
+  rotDeg: 90,
+  persp: 0.04,
+  shade: 0.2,
+  size: 340
+});
+const turnedRead = Solid.readSolidPhoto(turnedPhoto);
+const turnedSamples = photoSamples.slice();
+turnedSamples[0] = turnedRead.samples;
+const turnedOriented = Solid.orientSolidScan(turnedSamples);
+check(
+  "photo rotated by a quarter turn is reoriented",
+  turnedRead.ok && turnedOriented.ok && turnedOriented.colors === photoPack.str,
+  (turnedOriented && turnedOriented.colors) || "no orientation"
+);
+
+const photoOriented = Solid.orientSolidScan(photoSamples);
+const photoColors = photoOriented.ok ? photoOriented.colors : "";
+const photoSolved = photoOriented.ok ? Solid.solveSolid(photoOriented.colors, Cube) : { ok: false, error: photoOriented.error };
+check(
+  "synthetic solid photos classify and solve",
+  photoOriented.ok && photoColors === photoPack.str && photoSolved.ok && Solid.applyColorAlg(photoColors, photoSolved.solution) === Solid.solvedColors(),
+  (photoOriented.error || photoSolved.error || "") + " got " + photoColors + " expect " + photoPack.str
+);
+
 console.log(failed ? "FAILED " + failed : "ALL PASSED");
 process.exit(failed ? 1 : 0);

@@ -147,7 +147,9 @@ p { line-height: 1.55; }
   border-radius: 20px;
   overflow: hidden;
   aspect-ratio: 3 / 4;
-  margin: 10px 0;
+  margin: 10px auto;
+  max-height: min(42dvh, 360px);
+  width: min(100%, calc(min(42dvh, 360px) * 0.75));
 }
 #camera, #camera-fallback { width: 100%; height: 100%; object-fit: cover; }
 #camera-fallback {
@@ -181,9 +183,26 @@ p { line-height: 1.55; }
 .net-cell { padding: 0; background: #111; border-radius: 4px; aspect-ratio: 1; }
 .net-cell canvas { width: 100%; height: 100%; display: block; }
 .net-cell.low { outline: 3px solid #f0b429; }
+.face-review { display: grid; gap: 8px; }
+.face-progress { font-weight: 800; margin: 0 0 8px; }
+.face-row {
+  display: grid;
+  grid-template-columns: 56px 56px 1fr;
+  gap: 8px;
+  align-items: center;
+  background: #fff;
+  border-radius: 14px;
+  padding: 6px;
+}
+.face-row.low { outline: 3px solid #f0b429; background: #fff6d8; }
+.face-row.changed { outline: 3px solid #3b82f6; }
+.face-row canvas { width: 56px; height: 56px; display: block; border-radius: 8px; background: #111; }
+.face-pick { padding: 0; background: transparent; width: 56px; }
+.face-row > div { min-width: 0; font-weight: 800; }
+.pick-rot { display: block; font-size: 0.75rem; font-weight: 800; margin-top: 2px; color: #fff; }
 .mini { width: 100%; margin-top: 4px; min-height: 32px; border-radius: 8px; background: #f4efe6; font-weight: 700; }
 .error { color: #b42318; font-weight: 800; min-height: 1.4em; }
-#cube { width: 100%; height: min(78vw, 380px); display: block; touch-action: none; background: radial-gradient(circle at 50% 30%, #fff, #efe4d2); border-radius: 20px; }
+#cube { width: 100%; height: min(78vw, 360px); display: block; touch-action: none; background: radial-gradient(circle at 50% 30%, #fff, #efe4d2); border-radius: 20px; }
 .step-text { font-size: clamp(1.5rem, 6vw, 2rem); font-weight: 900; margin: 6px 0; }
 #picker {
   position: fixed; inset: 0; z-index: 20;
@@ -200,7 +219,7 @@ p { line-height: 1.55; }
   padding: 14px;
 }
 .picker-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.pick { padding: 0; background: #111; border-radius: 6px; }
+.pick { padding: 0 0 4px; background: #111; color: #fff; border-radius: 6px; }
 .pick canvas { width: 100%; display: block; }
 #picker-preview { width: 72px; height: 72px; background: #111; border-radius: 8px; }
 .note { color: #5c5348; }
@@ -231,6 +250,27 @@ p { line-height: 1.55; }
   background-size: 33.333% 33.333%;
 }
 .solid-pick { min-height: 64px; border-radius: 14px; box-shadow: inset 0 0 0 2px rgba(0,0,0,0.15); }
+.scan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.scan-actions .primary { grid-column: 1 / -1; }
+#celebrate {
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+  background: rgba(20, 16, 12, 0.45);
+}
+#celebrate[hidden] { display: none; }
+#confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.celebrate-card {
+  position: relative;
+  width: min(100%, 420px);
+  background: #fffdf8;
+  border-radius: 28px;
+  padding: 28px 22px 22px;
+  text-align: center;
+  box-shadow: 0 12px 0 #e6d7b8;
+}
+.celebrate-card h2 { font-size: clamp(2.2rem, 10vw, 3.2rem); margin-bottom: 8px; }
+.celebrate-card p { margin: 6px 0; font-weight: 800; }
   </style>
 </head>
 <body>
@@ -327,7 +367,7 @@ p { line-height: 1.55; }
         <p>拍下六面，確認顏色後，一步一步轉到每一面都是同一色。</p>
         <div class="card hold">拿法：自己決定哪一面朝上、哪一面朝前。掃描過程不要整顆換方向。</div>
         <div class="card">
-          <p>每一面的中心顏色就是這一面的顏色。程式會用六個中心來分辨其他格子，不預設白色一定在上面。</p>
+          <p>每一面的中心顏色就是這一面的顏色。拍照時這一面轉哪個方向都可以，程式會依中心和相鄰顏色判斷方向。不預設白色一定在上面。</p>
           <div class="row">
             <button class="primary" id="btn-solid-start" type="button">開始掃描</button>
             <button class="ghost" id="btn-solid-manual" type="button">改用手動輸入</button>
@@ -346,15 +386,16 @@ p { line-height: 1.55; }
           <div id="camera-fallback" hidden>無法開啟鏡頭，請改用相簿照片。</div>
           <div class="overlay" aria-hidden="true"><span></span></div>
         </div>
-        <div class="row">
+        <div class="scan-actions">
           <button class="primary" id="btn-shoot" type="button">拍照</button>
+          <label class="file-btn">用相機拍照<input id="file-camera" type="file" accept="image/*" capture="environment"></label>
           <label class="file-btn">從相簿選照片<input id="file-photo" type="file" accept="image/*"></label>
         </div>
       </section>
 
       <section id="screen-crop" class="screen">
         <h2>對準方塊的四個角</h2>
-        <p>拖曳四個圓點，讓框剛好包住這一面。</p>
+        <p id="crop-help">拖曳四個圓點，讓框剛好包住這一面。</p>
         <canvas id="crop-canvas"></canvas>
         <div class="row" style="margin-top:12px">
           <button class="ghost" id="btn-crop-back" type="button">重拍</button>
@@ -365,12 +406,22 @@ p { line-height: 1.55; }
       <section id="screen-review" class="screen">
         <h2>檢查六面圖案</h2>
         <p id="review-note" class="note"></p>
+        <div id="face-review" hidden>
+          <p id="face-progress" class="face-progress"></p>
+          <div id="face-cells" class="face-review"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="ghost" id="btn-face-back" type="button">上一面</button>
+            <button class="ghost" id="btn-face-redo" type="button">重來這面</button>
+            <button class="primary" id="btn-face-ok" type="button">這面都對</button>
+          </div>
+        </div>
         <div id="net" class="net"></div>
         <p id="review-error" class="error" role="alert"></p>
         <div class="row">
           <button class="ghost" id="btn-review-back" type="button">重新掃描</button>
           <button class="primary" id="btn-solve" type="button">開始解題</button>
         </div>
+        <button class="ghost" id="btn-download-scans" type="button" style="width:100%;margin-top:10px">下載掃描照片</button>
       </section>
 
       <section id="screen-guide" class="screen">
@@ -392,6 +443,17 @@ p { line-height: 1.55; }
     </div>
   </div>
 
+  <div id="celebrate" hidden>
+    <canvas id="confetti" aria-hidden="true"></canvas>
+    <div class="celebrate-card" role="dialog" aria-labelledby="celebrate-title">
+      <div class="party" aria-hidden="true">🎉</div>
+      <h2 id="celebrate-title">完成！</h2>
+      <p id="celebrate-steps"></p>
+      <p id="celebrate-time"></p>
+      <button class="primary" id="btn-celebrate-close" type="button">太棒了</button>
+    </div>
+  </div>
+
   <div id="picker" hidden>
     <div class="picker-card">
       <div class="row" style="align-items:center">
@@ -405,10 +467,12 @@ p { line-height: 1.55; }
   </div>
 
   <script>window.KUMA_FACES = __KUMA_FACES__;</script>
+  <script>window.KUMA_REFS = __KUMA_REFS__;</script>
   <script>__CUBEJS__</script>
   <script>__SOLVEJS__</script>
   <script>__ENGINE__</script>
   <script>__SOLID__</script>
+  <script>__RECOGNIZE__</script>
   <script>__UI__</script>
 </body>
 </html>
