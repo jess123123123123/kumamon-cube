@@ -183,6 +183,23 @@ p { line-height: 1.55; }
 .net-cell { padding: 0; background: #111; border-radius: 4px; aspect-ratio: 1; }
 .net-cell canvas { width: 100%; height: 100%; display: block; }
 .net-cell.low { outline: 3px solid #f0b429; }
+.face-review { display: grid; gap: 8px; }
+.face-progress { font-weight: 800; margin: 0 0 8px; }
+.face-row {
+  display: grid;
+  grid-template-columns: 56px 56px 1fr;
+  gap: 8px;
+  align-items: center;
+  background: #fff;
+  border-radius: 14px;
+  padding: 6px;
+}
+.face-row.low { outline: 3px solid #f0b429; background: #fff6d8; }
+.face-row.changed { outline: 3px solid #3b82f6; }
+.face-row canvas { width: 56px; height: 56px; display: block; border-radius: 8px; background: #111; }
+.face-pick { padding: 0; background: transparent; width: 56px; }
+.face-row > div { min-width: 0; font-weight: 800; }
+.pick-rot { display: block; font-size: 0.75rem; font-weight: 800; margin-top: 2px; }
 .mini { width: 100%; margin-top: 4px; min-height: 32px; border-radius: 8px; background: #f4efe6; font-weight: 700; }
 .error { color: #b42318; font-weight: 800; min-height: 1.4em; }
 #cube { width: 100%; height: min(78vw, 360px); display: block; touch-action: none; background: radial-gradient(circle at 50% 30%, #fff, #efe4d2); border-radius: 20px; }
@@ -389,6 +406,15 @@ p { line-height: 1.55; }
       <section id="screen-review" class="screen">
         <h2>檢查六面圖案</h2>
         <p id="review-note" class="note"></p>
+        <div id="face-review" hidden>
+          <p id="face-progress" class="face-progress"></p>
+          <div id="face-cells" class="face-review"></div>
+          <div class="row" style="margin-top:10px">
+            <button class="ghost" id="btn-face-back" type="button">上一面</button>
+            <button class="ghost" id="btn-face-redo" type="button">重來這面</button>
+            <button class="primary" id="btn-face-ok" type="button">這面都對</button>
+          </div>
+        </div>
         <div id="net" class="net"></div>
         <p id="review-error" class="error" role="alert"></p>
         <div class="row">
@@ -4897,13 +4923,18 @@ p { line-height: 1.55; }
     return null;
   }
 
-  function assignCenters(scores) {
+  function assignCenters(scores, locks) {
     var M = [];
     for (var p = 0; p < 6; p++) {
       M[p] = [];
       for (var a = 0; a < 6; a++) {
         var row = scores[p * 9 + 4][a * 9 + 4];
         M[p][a] = Math.max(row[0], row[1], row[2], row[3]);
+      }
+      var lock = locks && locks[p * 9 + 4];
+      if (lock) {
+        var lockedArt = Math.floor(lock.artTile / 9);
+        for (var aa = 0; aa < 6; aa++) if (aa !== lockedArt) M[p][aa] = -1e9;
       }
     }
     var assign = hungarian(M);
@@ -4912,6 +4943,16 @@ p { line-height: 1.55; }
       var art = "ABCDEF".charAt(assign[i]);
       centers.push(art);
       photoEngine.push(ART.indexOf(art));
+    }
+    if (locks) {
+      var used = {};
+      for (var p2 = 0; p2 < 6; p2++) {
+        var lock2 = locks[p2 * 9 + 4];
+        if (!lock2) continue;
+        if (Math.floor(lock2.artTile / 9) !== ART_INDEX[centers[p2]]) return null;
+        if (used[centers[p2]]) return null;
+        used[centers[p2]] = true;
+      }
     }
     return { centers: centers, photoEngine: photoEngine, matrix: M };
   }
@@ -4927,9 +4968,20 @@ p { line-height: 1.55; }
     return list;
   }
 
-  function recognizeScores(scores, names) {
+  function lockBlocks(locks, obs, artTile, rot) {
+    if (!locks) return false;
+    var lock = locks[obs];
+    if (lock && (lock.artTile !== artTile || lock.rot !== rot)) return true;
+    for (var i = 0; i < 54; i++) {
+      if (i !== obs && locks[i] && locks[i].artTile === artTile) return true;
+    }
+    return false;
+  }
+
+  function recognizeScores(scores, names, locks) {
     names = names || ["face1", "face2", "face3", "face4", "face5", "face6"];
-    var centerInfo = assignCenters(scores);
+    var centerInfo = assignCenters(scores, locks);
+    if (!centerInfo) return { ok: false, error: "locked centers conflict", scores: scores };
     var G = geom();
     var byPosN = {};
     var groups = {};
@@ -5009,6 +5061,7 @@ p { line-height: 1.55; }
               var ph = engPhoto[st.eng];
               var er = expectedRot(st.artUp, ph.up, ph.right);
               if (er == null) { ok = false; break; }
+              if (lockBlocks(locks, ph.obs, ENG_TO_ART[st.tile], er)) { ok = false; break; }
               total += scores[ph.obs][ENG_TO_ART[st.tile]][er];
               mapping.push({ obs: ph.obs, tile: st.tile, rot: er });
             }
@@ -5026,8 +5079,12 @@ p { line-height: 1.55; }
       var total = 0;
       for (var c = 0; c < 8; c++) total += Mc.M[c][ac[c]];
       for (var e = 0; e < 12; e++) total += Me.M[e][ae[e]];
-      if (!best || total > best.total) best = { total: total, qs: qs, ac: ac, ae: ae, Mc: Mc, Me: Me, engPhoto: engPhoto };
+      var feasible = true;
+      for (var c0 = 0; c0 < 8; c0++) if (Mc.M[c0][ac[c0]] < -1e8) feasible = false;
+      for (var e0 = 0; e0 < 12; e0++) if (Me.M[e0][ae[e0]] < -1e8) feasible = false;
+      if (feasible && (!best || total > best.total)) best = { total: total, qs: qs, ac: ac, ae: ae, Mc: Mc, Me: Me, engPhoto: engPhoto };
     }
+    if (!best) return { ok: false, error: "no assignment matches the locked cells", scores: scores };
 
     var pred = new Array(54);
     var pieces = [];
@@ -5089,6 +5146,8 @@ p { line-height: 1.55; }
       var engineTile = ART_TO_ENG[artTile];
       var row = scores[obs][artTile];
       var order = [0, 1, 2, 3].sort(function (a, b) { return row[b] - row[a]; });
+      var centerRot = order[0];
+      if (locks && locks[obs]) centerRot = locks[obs].rot;
       pred[obs] = {
         photo: names[photo],
         index: 4,
@@ -5097,16 +5156,25 @@ p { line-height: 1.55; }
         engineTile: engineTile,
         artTile: artTile,
         label: art + "-中",
-        rotation_cw: order[0] * 90,
-        rot: order[0],
-        piece_score: row[order[0]],
-        second_score: row[order[1]],
-        gap: row[order[0]] - row[order[1]],
+        rotation_cw: centerRot * 90,
+        rot: centerRot,
+        piece_score: row[centerRot],
+        second_score: row[order[0] === centerRot ? order[1] : order[0]],
+        gap: row[centerRot] - row[order[0] === centerRot ? order[1] : order[0]],
         kind: "center",
         candidates: rankedCandidates(scores, obs)
       };
     }
+    if (locks) {
+      for (var li = 0; li < 54; li++) {
+        if (!locks[li]) continue;
+        if (!pred[li] || pred[li].artTile !== locks[li].artTile || pred[li].rot !== locks[li].rot) {
+          return { ok: false, error: "locked cell was not preserved", scores: scores };
+        }
+      }
+    }
     return {
+      ok: true,
       centers: centerInfo.centers,
       centerMatrix: centerInfo.matrix,
       photoEngine: centerInfo.photoEngine,
@@ -5116,6 +5184,70 @@ p { line-height: 1.55; }
       pieces: pieces,
       scores: scores
     };
+  }
+
+  function cellKind(index) {
+    if (index === 4) return "center";
+    if (index === 0 || index === 2 || index === 6 || index === 8) return "corner";
+    return "edge";
+  }
+
+  function tileKind(artTile) {
+    var pos = artTile % 9;
+    if (pos === 4) return "center";
+    if (pos === 0 || pos === 2 || pos === 6 || pos === 8) return "corner";
+    return "edge";
+  }
+
+  function legalCandidates(scores, obs, locks, pieces) {
+    var lockedTiles = {};
+    if (locks) {
+      for (var i = 0; i < 54; i++) {
+        if (i !== obs && locks[i]) lockedTiles[locks[i].artTile] = true;
+      }
+    }
+    var kind = cellKind(obs % 9);
+    var seen = {};
+    var out = [];
+    function add(artTile, rot, score, source) {
+      var key = artTile + ":" + rot;
+      if (seen[key]) return;
+      if (lockedTiles[artTile]) return;
+      if (tileKind(artTile) !== kind) return;
+      seen[key] = true;
+      out.push({
+        tile: ART_TO_ENG[artTile],
+        artTile: artTile,
+        rot: rot,
+        rotation_cw: rot * 90,
+        score: score,
+        source: source
+      });
+    }
+    var ranked = rankedCandidates(scores, obs);
+    for (var r = 0; r < ranked.length; r++) add(ranked[r].artTile, ranked[r].rot, ranked[r].score, "rank");
+    if (pieces) {
+      for (var p = 0; p < pieces.length; p++) {
+        var alts = pieces[p].alternatives || [];
+        for (var a = 0; a < alts.length; a++) {
+          var stickers = alts[a].stickers || [];
+          for (var s = 0; s < stickers.length; s++) {
+            var st = stickers[s];
+            if (!st || st.obs !== obs) continue;
+            add(ENG_TO_ART[st.tile], st.rot, alts[a].score, "piece");
+          }
+        }
+      }
+    }
+    out.sort(function (a, b) { return b.score - a.score; });
+    return out;
+  }
+
+  function reassignLocked(scores, locks, names) {
+    var result = recognizeScores(scores, names, locks);
+    if (!result || result.ok === false) return result;
+    result.engineCells = cellsForEngine(result);
+    return result;
   }
 
   function cellsForEngine(result) {
@@ -5189,6 +5321,8 @@ p { line-height: 1.55; }
     buildScores: buildScores,
     prepareRefs: buildRefFeatures,
     recognizeScores: recognizeScores,
+    reassignLocked: reassignLocked,
+    legalCandidates: legalCandidates,
     recognizeWarps: recognizeWarps,
     recognizePhotos: recognizePhotos,
     cellsForEngine: cellsForEngine,
@@ -5225,6 +5359,8 @@ p { line-height: 1.55; }
   var faceImages = {};
   var pictureRefs = {};
   var pictureResult = null;
+  var pictureReview = null;
+  var artTileCanvases = null;
   var tileCanvases = [];
   var solverStarted = false;
   var solverReady = false;
@@ -5795,6 +5931,7 @@ p { line-height: 1.55; }
         setStatus("正在辨識六面圖案…");
         try {
           runPictureRecognize();
+          startPictureReview(scans.map(function (scan) { return scan.canvas; }));
           setStatus("");
         } catch (err) {
           setStatus("辨識失敗，請再檢查照片。");
@@ -5904,7 +6041,267 @@ p { line-height: 1.55; }
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
+  function buildArtTiles() {
+    if (artTileCanvases || !pictureRefs.A) return;
+    artTileCanvases = [];
+    for (var a = 0; a < 6; a++) {
+      var ref = pictureRefs["ABCDEF".charAt(a)];
+      var base = document.createElement("canvas");
+      base.width = ref.width; base.height = ref.height;
+      var bctx = base.getContext("2d");
+      var img = bctx.createImageData(ref.width, ref.height);
+      var rgba = ref.data.length === ref.width * ref.height * 4;
+      for (var i = 0; i < ref.width * ref.height; i++) {
+        var src = rgba ? i * 4 : i * 3;
+        var dst = i * 4;
+        img.data[dst] = ref.data[src];
+        img.data[dst + 1] = ref.data[src + 1];
+        img.data[dst + 2] = ref.data[src + 2];
+        img.data[dst + 3] = 255;
+      }
+      bctx.putImageData(img, 0, 0);
+      for (var i = 0; i < 9; i++) {
+        var r = Math.floor(i / 3), c = i % 3;
+        var src = document.createElement("canvas");
+        src.width = 64; src.height = 64;
+        src.getContext("2d").drawImage(base, c * ref.width / 3, r * ref.height / 3, ref.width / 3, ref.height / 3, 0, 0, 64, 64);
+        var rots = [];
+        for (var k = 0; k < 4; k++) {
+          var cv = document.createElement("canvas");
+          cv.width = 64; cv.height = 64;
+          var ctx = cv.getContext("2d");
+          ctx.translate(32, 32);
+          ctx.rotate(k * Math.PI / 2);
+          ctx.drawImage(src, -32, -32);
+          rots.push(cv);
+        }
+        artTileCanvases[a * 9 + i] = rots;
+      }
+    }
+  }
+
+  function drawArtTile(canvas, artTile, rot) {
+    buildArtTiles();
+    var ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    rot = ((rot % 4) + 4) % 4;
+    if (!artTileCanvases || !artTileCanvases[artTile]) {
+      ctx.fillStyle = "#ddd";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    ctx.drawImage(artTileCanvases[artTile][rot], 0, 0, canvas.width, canvas.height);
+  }
+
+  function warpCanvasFromImage(image) {
+    var rgb = KumaRecognize.rgbImage(image);
+    var cv = document.createElement("canvas");
+    cv.width = rgb.width; cv.height = rgb.height;
+    var ctx = cv.getContext("2d");
+    var data = ctx.createImageData(rgb.width, rgb.height);
+    for (var i = 0, p = 0; i < rgb.data.length; i += 3, p += 4) {
+      data.data[p] = rgb.data[i];
+      data.data[p + 1] = rgb.data[i + 1];
+      data.data[p + 2] = rgb.data[i + 2];
+      data.data[p + 3] = 255;
+    }
+    ctx.putImageData(data, 0, 0);
+    return cv;
+  }
+
+  function startPictureReview(warps) {
+    pictureReview = {
+      face: 0,
+      locks: new Array(54).fill(null),
+      confirmed: [false, false, false, false, false, false],
+      warps: warps,
+      changed: {},
+      names: ["第1面", "第2面", "第3面", "第4面", "第5面", "第6面"]
+    };
+    mode = "kuma";
+  }
+
+  function currentPred() {
+    return pictureResult && pictureResult.pred;
+  }
+
+  function applyPictureResult(next, previous) {
+    var changed = {};
+    if (previous && previous.pred && next && next.pred) {
+      for (var i = 0; i < 54; i++) {
+        if (!previous.pred[i] || !next.pred[i]) continue;
+        if (previous.pred[i].label !== next.pred[i].label || previous.pred[i].rotation_cw !== next.pred[i].rotation_cw) changed[i] = true;
+      }
+    }
+    pictureResult = next;
+    window.KumaPictureResult = next;
+    if (pictureReview) pictureReview.changed = changed;
+    if (next && next.engineCells) {
+      reviewCells = next.engineCells.map(function (cell) {
+        return { tile: cell.tile, rot: cell.rot, confidence: cell.confidence, low: cell.low, gap: cell.gap, candidates: cell.candidates };
+      });
+    }
+  }
+
+  function reassignPicture() {
+    if (!pictureResult || !pictureResult.scores || !pictureReview) return false;
+    var previous = pictureResult;
+    var next = KumaRecognize.reassignLocked(pictureResult.scores, pictureReview.locks, pictureReview.names);
+    if (!next || next.ok === false) {
+      $("review-error").textContent = "這樣改會和其他已確認的格子衝突，請換一個候選。";
+      return false;
+    }
+    applyPictureResult(next, previous);
+    return true;
+  }
+
+  function faceToRecheck() {
+    if (!pictureReview) return 1;
+    for (var f = 0; f < 6; f++) if (!pictureReview.confirmed[f]) return f + 1;
+    var worst = 0, worstGap = Infinity;
+    var pred = currentPred() || [];
+    for (var i = 0; i < pred.length; i++) {
+      if (pred[i] && pred[i].gap < worstGap) {
+        worstGap = pred[i].gap;
+        worst = Math.floor(i / 9);
+      }
+    }
+    return worst + 1;
+  }
+
+  function renderPictureReview() {
+    var box = $("face-review");
+    var net = $("net");
+    box.hidden = false;
+    net.hidden = true;
+    $("btn-solve").hidden = false;
+    $("screen-review").querySelector("h2").textContent = "檢查每一面";
+    var face = pictureReview.face;
+    $("face-progress").textContent = "第 " + (face + 1) + " / 6 面";
+    $("review-note").textContent = "左邊是照片格子，右邊是辨識結果。黃框表示比較沒把握。點右邊的圖案可以改正。";
+    var host = $("face-cells");
+    host.innerHTML = "";
+    var pred = currentPred();
+    var warp = pictureReview.warps[face];
+    for (var i = 0; i < 9; i++) {
+      (function (index) {
+        var obs = face * 9 + index;
+        var cell = pred[obs];
+        var row = document.createElement("div");
+        row.className = "face-row" + (cell.gap < 0 && !pictureReview.locks[obs] ? " low" : "") + (pictureReview.changed[obs] ? " changed" : "");
+        row.setAttribute("data-obs", String(obs));
+        var photo = document.createElement("canvas");
+        photo.width = 56; photo.height = 56;
+        var pctx = photo.getContext("2d");
+        if (warp) {
+          var s = warp.width / 3;
+          pctx.drawImage(warp, (index % 3) * s, Math.floor(index / 3) * s, s, s, 0, 0, 56, 56);
+        }
+        var pick = document.createElement("button");
+        pick.type = "button";
+        pick.className = "face-pick";
+        pick.setAttribute("data-obs", String(obs));
+        pick.setAttribute("aria-label", "第 " + (face + 1) + " 面第 " + (index + 1) + " 格");
+        var tile = document.createElement("canvas");
+        tile.width = 56; tile.height = 56;
+        drawArtTile(tile, cell.artTile, cell.rot);
+        pick.appendChild(tile);
+        var meta = document.createElement("div");
+        meta.textContent = cell.label + " · " + cell.rotation_cw + "°" + (pictureReview.locks[obs] ? " · 已鎖定" : "");
+        pick.addEventListener("click", function () { openPicturePicker(obs); });
+        row.appendChild(photo);
+        row.appendChild(pick);
+        row.appendChild(meta);
+        host.appendChild(row);
+      })(i);
+    }
+    $("btn-face-back").disabled = face === 0;
+    $("review-error").textContent = "";
+    if (pictureReview.changed && Object.keys(pictureReview.changed).length) {
+      setTimeout(function () {
+        if (!pictureReview) return;
+        pictureReview.changed = {};
+        var rows = host.querySelectorAll(".face-row.changed");
+        for (var n = 0; n < rows.length; n++) rows[n].classList.remove("changed");
+      }, 900);
+    }
+  }
+
+  function openPicturePicker(obs) {
+    pickerIndex = obs;
+    $("picker").hidden = false;
+    $("btn-picker-rot").hidden = true;
+    $("picker").querySelector(".note").textContent = "只列出還沒被其他已鎖定格子用掉的合法候選。點一下就鎖定這一格。";
+    var grid = $("picker-grid");
+    grid.innerHTML = "";
+    var options = KumaRecognize.legalCandidates(pictureResult.scores, obs, pictureReview.locks, pictureResult.pieces);
+    options.forEach(function (cand) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pick";
+      btn.setAttribute("data-art-tile", String(cand.artTile));
+      btn.setAttribute("data-rot", String(cand.rot));
+      btn.setAttribute("aria-label", "候選 " + cand.artTile + " 轉 " + cand.rotation_cw);
+      var cv = document.createElement("canvas");
+      cv.width = 42; cv.height = 42;
+      drawArtTile(cv, cand.artTile, cand.rot);
+      btn.appendChild(cv);
+      var cap = document.createElement("span");
+      cap.className = "pick-rot";
+      cap.textContent = cand.rotation_cw + "°";
+      btn.appendChild(cap);
+      btn.addEventListener("click", function () { choosePictureCandidate(obs, cand); });
+      grid.appendChild(btn);
+    });
+    var cell = pictureResult.pred[obs];
+    drawArtTile($("picker-preview"), cell.artTile, cell.rot);
+  }
+
+  function choosePictureCandidate(obs, cand) {
+    var previousLocks = pictureReview.locks.slice();
+    pictureReview.locks[obs] = { artTile: cand.artTile, rot: cand.rot };
+    pictureReview.confirmed[Math.floor(obs / 9)] = false;
+    if (!reassignPicture()) {
+      pictureReview.locks = previousLocks;
+      return;
+    }
+    closePicker();
+    renderReview();
+  }
+
+  function confirmPictureFace() {
+    var face = pictureReview.face;
+    var pred = currentPred();
+    for (var i = 0; i < 9; i++) {
+      var obs = face * 9 + i;
+      pictureReview.locks[obs] = { artTile: pred[obs].artTile, rot: pred[obs].rot };
+    }
+    pictureReview.confirmed[face] = true;
+    if (!reassignPicture()) return;
+    if (face < 5) {
+      pictureReview.face = face + 1;
+      renderReview();
+      return;
+    }
+    renderReview();
+    startSolve();
+  }
+
+  function redoPictureFace() {
+    var face = pictureReview.face;
+    for (var i = 0; i < 9; i++) pictureReview.locks[face * 9 + i] = null;
+    pictureReview.confirmed[face] = false;
+    reassignPicture();
+    renderReview();
+  }
+
   function renderReview() {
+    if (mode !== "solid" && pictureReview && pictureResult && pictureResult.pred) {
+      renderPictureReview();
+      return;
+    }
+    $("face-review").hidden = true;
+    $("net").hidden = false;
     var net = $("net");
     net.innerHTML = "";
     $("screen-review").querySelector("h2").textContent = mode === "solid" ? "檢查六面顏色" : "檢查六面圖案";
@@ -6108,10 +6505,19 @@ p { line-height: 1.55; }
       }
       var res = Kuma.solveCells(reviewCells, window.Cube);
       if (!res.ok) {
-        $("review-error").textContent = res.error;
+        $("review-error").textContent = pictureReview
+          ? "這個狀態還不能解。請再檢查第 " + faceToRecheck() + " 面。"
+          : res.error;
         return;
       }
-      beginGuide(Kuma.stateFromCells(reviewCells), res.moves);
+      var solvedState = Kuma.stateFromCells(reviewCells);
+      var verify = Kuma.cloneState(solvedState);
+      Kuma.applyAlg(verify, res.solution);
+      if (!Kuma.pictureSolved(verify)) {
+        $("review-error").textContent = "步驟沒有把圖案轉回來。請再檢查第 " + faceToRecheck() + " 面。";
+        return;
+      }
+      beginGuide(solvedState, res.moves);
     })();
   }
 
@@ -6606,8 +7012,16 @@ p { line-height: 1.55; }
     $("btn-review-back").addEventListener("click", function () {
       scanIndex = 0;
       solidSamples = [null, null, null, null, null, null];
+      pictureReview = null;
       showScreen("scan");
       renderScan();
+    });
+    $("btn-face-ok").addEventListener("click", confirmPictureFace);
+    $("btn-face-redo").addEventListener("click", redoPictureFace);
+    $("btn-face-back").addEventListener("click", function () {
+      if (!pictureReview || pictureReview.face === 0) return;
+      pictureReview.face--;
+      renderReview();
     });
     $("btn-solve").addEventListener("click", startSolve);
     $("btn-download-scans").addEventListener("click", downloadScans);
@@ -6690,13 +7104,56 @@ p { line-height: 1.55; }
     recognizeWarps: function (warps, names) {
       pictureResult = KumaRecognize.recognizeWarps(warps, pictureRefs, names);
       window.KumaPictureResult = pictureResult;
-      reviewCells = pictureResult.engineCells.map(function (cell) {
-        return { tile: cell.tile, rot: cell.rot, confidence: cell.confidence, low: cell.low, gap: cell.gap, candidates: cell.candidates };
-      });
-      mode = "kuma";
+      startPictureReview(warps.map(warpCanvasFromImage));
       showScreen("review");
       renderReview();
       return pictureResult;
+    },
+    pictureReview: function () {
+      return pictureReview && pictureResult ? {
+        face: pictureReview.face,
+        confirmed: pictureReview.confirmed.slice(),
+        locks: pictureReview.locks.slice(),
+        pred: pictureResult.pred.map(function (cell) {
+          return { label: cell.label, rotation_cw: cell.rotation_cw, artTile: cell.artTile, rot: cell.rot, gap: cell.gap };
+        })
+      } : null;
+    },
+    showPictureFace: function (face) {
+      if (!pictureReview) return;
+      pictureReview.face = face;
+      showScreen("review");
+      renderReview();
+    },
+    confirmPictureFace: function () { confirmPictureFace(); },
+    redoPictureFace: function () { redoPictureFace(); },
+    openPictureCell: function (obs) { openPicturePicker(obs); },
+    choosePictureCandidate: function (obs, artTile, rot) {
+      choosePictureCandidate(obs, { artTile: artTile, rot: rot });
+    },
+    corruptPictureCells: function (items) {
+      if (!pictureResult || !pictureReview) return;
+      items.forEach(function (item) {
+        var obs = item.photo * 9 + item.index;
+        pictureResult.pred[obs].artTile = item.artTile;
+        pictureResult.pred[obs].engineTile = KumaRecognize.ART_TO_ENG[item.artTile];
+        pictureResult.pred[obs].tile = pictureResult.pred[obs].engineTile;
+        pictureResult.pred[obs].rot = item.rot;
+        pictureResult.pred[obs].rotation_cw = item.rot * 90;
+        pictureResult.pred[obs].label = item.label;
+        pictureReview.locks[obs] = null;
+      });
+      pictureResult.engineCells = KumaRecognize.cellsForEngine(pictureResult);
+      reviewCells = pictureResult.engineCells.map(function (cell) {
+        return { tile: cell.tile, rot: cell.rot, confidence: cell.confidence, low: cell.low };
+      });
+      renderReview();
+    },
+    pictureCandidates: function (obs) {
+      return KumaRecognize.legalCandidates(pictureResult.scores, obs, pictureReview.locks, pictureResult.pieces);
+    },
+    pictureSolvedGuide: function () {
+      return !!(guide && guide.moves);
     },
     solveCells: function (cells) { return Kuma.solveCells(cells, window.Cube); },
     cellsFromState: function (st) { return Kuma.cellsFromState(st); },

@@ -1035,13 +1035,18 @@
     return null;
   }
 
-  function assignCenters(scores) {
+  function assignCenters(scores, locks) {
     var M = [];
     for (var p = 0; p < 6; p++) {
       M[p] = [];
       for (var a = 0; a < 6; a++) {
         var row = scores[p * 9 + 4][a * 9 + 4];
         M[p][a] = Math.max(row[0], row[1], row[2], row[3]);
+      }
+      var lock = locks && locks[p * 9 + 4];
+      if (lock) {
+        var lockedArt = Math.floor(lock.artTile / 9);
+        for (var aa = 0; aa < 6; aa++) if (aa !== lockedArt) M[p][aa] = -1e9;
       }
     }
     var assign = hungarian(M);
@@ -1050,6 +1055,16 @@
       var art = "ABCDEF".charAt(assign[i]);
       centers.push(art);
       photoEngine.push(ART.indexOf(art));
+    }
+    if (locks) {
+      var used = {};
+      for (var p2 = 0; p2 < 6; p2++) {
+        var lock2 = locks[p2 * 9 + 4];
+        if (!lock2) continue;
+        if (Math.floor(lock2.artTile / 9) !== ART_INDEX[centers[p2]]) return null;
+        if (used[centers[p2]]) return null;
+        used[centers[p2]] = true;
+      }
     }
     return { centers: centers, photoEngine: photoEngine, matrix: M };
   }
@@ -1065,9 +1080,20 @@
     return list;
   }
 
-  function recognizeScores(scores, names) {
+  function lockBlocks(locks, obs, artTile, rot) {
+    if (!locks) return false;
+    var lock = locks[obs];
+    if (lock && (lock.artTile !== artTile || lock.rot !== rot)) return true;
+    for (var i = 0; i < 54; i++) {
+      if (i !== obs && locks[i] && locks[i].artTile === artTile) return true;
+    }
+    return false;
+  }
+
+  function recognizeScores(scores, names, locks) {
     names = names || ["face1", "face2", "face3", "face4", "face5", "face6"];
-    var centerInfo = assignCenters(scores);
+    var centerInfo = assignCenters(scores, locks);
+    if (!centerInfo) return { ok: false, error: "locked centers conflict", scores: scores };
     var G = geom();
     var byPosN = {};
     var groups = {};
@@ -1147,6 +1173,7 @@
               var ph = engPhoto[st.eng];
               var er = expectedRot(st.artUp, ph.up, ph.right);
               if (er == null) { ok = false; break; }
+              if (lockBlocks(locks, ph.obs, ENG_TO_ART[st.tile], er)) { ok = false; break; }
               total += scores[ph.obs][ENG_TO_ART[st.tile]][er];
               mapping.push({ obs: ph.obs, tile: st.tile, rot: er });
             }
@@ -1164,8 +1191,12 @@
       var total = 0;
       for (var c = 0; c < 8; c++) total += Mc.M[c][ac[c]];
       for (var e = 0; e < 12; e++) total += Me.M[e][ae[e]];
-      if (!best || total > best.total) best = { total: total, qs: qs, ac: ac, ae: ae, Mc: Mc, Me: Me, engPhoto: engPhoto };
+      var feasible = true;
+      for (var c0 = 0; c0 < 8; c0++) if (Mc.M[c0][ac[c0]] < -1e8) feasible = false;
+      for (var e0 = 0; e0 < 12; e0++) if (Me.M[e0][ae[e0]] < -1e8) feasible = false;
+      if (feasible && (!best || total > best.total)) best = { total: total, qs: qs, ac: ac, ae: ae, Mc: Mc, Me: Me, engPhoto: engPhoto };
     }
+    if (!best) return { ok: false, error: "no assignment matches the locked cells", scores: scores };
 
     var pred = new Array(54);
     var pieces = [];
@@ -1227,6 +1258,8 @@
       var engineTile = ART_TO_ENG[artTile];
       var row = scores[obs][artTile];
       var order = [0, 1, 2, 3].sort(function (a, b) { return row[b] - row[a]; });
+      var centerRot = order[0];
+      if (locks && locks[obs]) centerRot = locks[obs].rot;
       pred[obs] = {
         photo: names[photo],
         index: 4,
@@ -1235,16 +1268,25 @@
         engineTile: engineTile,
         artTile: artTile,
         label: art + "-中",
-        rotation_cw: order[0] * 90,
-        rot: order[0],
-        piece_score: row[order[0]],
-        second_score: row[order[1]],
-        gap: row[order[0]] - row[order[1]],
+        rotation_cw: centerRot * 90,
+        rot: centerRot,
+        piece_score: row[centerRot],
+        second_score: row[order[0] === centerRot ? order[1] : order[0]],
+        gap: row[centerRot] - row[order[0] === centerRot ? order[1] : order[0]],
         kind: "center",
         candidates: rankedCandidates(scores, obs)
       };
     }
+    if (locks) {
+      for (var li = 0; li < 54; li++) {
+        if (!locks[li]) continue;
+        if (!pred[li] || pred[li].artTile !== locks[li].artTile || pred[li].rot !== locks[li].rot) {
+          return { ok: false, error: "locked cell was not preserved", scores: scores };
+        }
+      }
+    }
     return {
+      ok: true,
       centers: centerInfo.centers,
       centerMatrix: centerInfo.matrix,
       photoEngine: centerInfo.photoEngine,
@@ -1254,6 +1296,70 @@
       pieces: pieces,
       scores: scores
     };
+  }
+
+  function cellKind(index) {
+    if (index === 4) return "center";
+    if (index === 0 || index === 2 || index === 6 || index === 8) return "corner";
+    return "edge";
+  }
+
+  function tileKind(artTile) {
+    var pos = artTile % 9;
+    if (pos === 4) return "center";
+    if (pos === 0 || pos === 2 || pos === 6 || pos === 8) return "corner";
+    return "edge";
+  }
+
+  function legalCandidates(scores, obs, locks, pieces) {
+    var lockedTiles = {};
+    if (locks) {
+      for (var i = 0; i < 54; i++) {
+        if (i !== obs && locks[i]) lockedTiles[locks[i].artTile] = true;
+      }
+    }
+    var kind = cellKind(obs % 9);
+    var seen = {};
+    var out = [];
+    function add(artTile, rot, score, source) {
+      var key = artTile + ":" + rot;
+      if (seen[key]) return;
+      if (lockedTiles[artTile]) return;
+      if (tileKind(artTile) !== kind) return;
+      seen[key] = true;
+      out.push({
+        tile: ART_TO_ENG[artTile],
+        artTile: artTile,
+        rot: rot,
+        rotation_cw: rot * 90,
+        score: score,
+        source: source
+      });
+    }
+    var ranked = rankedCandidates(scores, obs);
+    for (var r = 0; r < ranked.length; r++) add(ranked[r].artTile, ranked[r].rot, ranked[r].score, "rank");
+    if (pieces) {
+      for (var p = 0; p < pieces.length; p++) {
+        var alts = pieces[p].alternatives || [];
+        for (var a = 0; a < alts.length; a++) {
+          var stickers = alts[a].stickers || [];
+          for (var s = 0; s < stickers.length; s++) {
+            var st = stickers[s];
+            if (!st || st.obs !== obs) continue;
+            add(ENG_TO_ART[st.tile], st.rot, alts[a].score, "piece");
+          }
+        }
+      }
+    }
+    out.sort(function (a, b) { return b.score - a.score; });
+    return out;
+  }
+
+  function reassignLocked(scores, locks, names) {
+    var result = recognizeScores(scores, names, locks);
+    if (!result || result.ok === false) return result;
+    result.engineCells = cellsForEngine(result);
+    return result;
   }
 
   function cellsForEngine(result) {
@@ -1327,6 +1433,8 @@
     buildScores: buildScores,
     prepareRefs: buildRefFeatures,
     recognizeScores: recognizeScores,
+    reassignLocked: reassignLocked,
+    legalCandidates: legalCandidates,
     recognizeWarps: recognizeWarps,
     recognizePhotos: recognizePhotos,
     cellsForEngine: cellsForEngine,

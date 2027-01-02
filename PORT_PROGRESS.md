@@ -38,3 +38,8 @@ Set1 solve through `engine.js`: 73 moves, `pictureSolved` true, center orientati
 ## Screenshots
 - `/opt/cursor/artifacts/set1_review_net_phone.png`
 - `/opt/cursor/artifacts/set2_review_net_phone.png`
+
+## Stage B
+- B1 passed: picture review shows one photo face at a time. set1 and set2 each render 6 faces × 9 cells, and the displayed picks match the published labels and rotations 54/54.
+- Screenshots: `/opt/cursor/artifacts/b1_set1_face1_review.png`, `/opt/cursor/artifacts/b1_set2_face1_review.png`
+- B2 and B3 not finished yet.
